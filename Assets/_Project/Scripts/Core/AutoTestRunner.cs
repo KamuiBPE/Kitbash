@@ -138,14 +138,36 @@ namespace Kitbash
                 Debug.Log("[AutoTest] chest opened=" + chest.Opened);
             }
 
-            // 10) 背包：发 6 个部件 + 4 颗宝石，打开界面
+            // 10) 商店：给金币、生成商品、打开购买对话框并买下
+            _boot.AddGold(600);
+            _boot.DebugSpawnShopNearPlayer();
+            if (_boot.ShopItems.Count > 0)
+            {
+                var shopItem = _boot.ShopItems[0];
+                _player.transform.position = (Vector2)shopItem.transform.position + new Vector2(0f, -0.7f);
+                _boot.ShopDialog.Open(shopItem);
+                yield return new WaitForSecondsRealtime(0.25f);
+                Shot("13_shop");
+                yield return null;
+
+                bool bought = _boot.ShopDialog.Buy();
+                yield return new WaitForSecondsRealtime(0.25f);
+                Shot("14_shop_bought");
+                yield return null;
+                Debug.Log(string.Format("[AutoTest] shop bought={0} gold={1}", bought, _boot.Gold));
+            }
+
+            // 11) 出售：验证移除物品与金币增加
+            _boot.DebugSell(0, false);
+
+            // 12) 背包：发 6 个部件 + 4 颗宝石，打开界面
             for (int i = 0; i < 6; i++) _boot.DebugGrantPart();
             for (int i = 0; i < 4; i++) _boot.DebugGrantGem();
 
             var inv = _boot.Inventory;
             _boot.InventoryUI.SetOpen(true);
             yield return new WaitForSecondsRealtime(0.3f);
-            Shot("14_inventory");
+            Shot("16_inventory");
             yield return null;
 
             // 7) 装上一个部件并镶嵌一颗宝石
@@ -182,7 +204,7 @@ namespace Kitbash
             }
 
             yield return null;
-            Shot("15_inventory_socketed");
+            Shot("17_inventory_socketed");
             yield return null;
             _boot.InventoryUI.SetOpen(false);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -190,7 +212,7 @@ namespace Kitbash
             // 8) 大地图（截图在帧末完成，必须先等一帧再关闭）
             _map.SetBigMap(true);
             yield return new WaitForSeconds(0.3f);
-            Shot("16_bigmap");
+            Shot("18_bigmap");
             yield return null;
             _map.SetBigMap(false);
             yield return new WaitForSeconds(0.3f);
@@ -198,7 +220,7 @@ namespace Kitbash
             // 9) 下一层
             _boot.NextLayer();
             yield return new WaitForSeconds(0.6f);
-            Shot("17_layer2");
+            Shot("19_layer2");
             yield return null;
 
             // 10) 门洞通行
@@ -219,7 +241,7 @@ namespace Kitbash
                 _player.SetTestInput(Vector2.zero);
                 float moved = Vector2.Distance(start, _player.transform.position);
                 Debug.Log("[AutoTest] door walk moved=" + moved.ToString("F2"));
-                Shot("18_door");
+                Shot("20_door");
                 yield return null;
             }
 
@@ -235,7 +257,7 @@ namespace Kitbash
                     bossRoom.Center.y - bossRoom.Height * 0.5f - 2.5f,
                     0f);
                 yield return new WaitForSeconds(0.4f);
-                Shot("19_boss_near");
+                Shot("21_boss_near");
                 yield return null;
             }
 
@@ -268,6 +290,7 @@ namespace Kitbash
         }
     }
 }
+
 
 
 

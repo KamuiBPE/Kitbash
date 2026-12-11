@@ -359,5 +359,19 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>16×16 商店展示台。</summary>
+        public static Sprite PedestalSprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 stone = new Color32(0x6A, 0x6E, 0x78, 0xFF);
+            Color32 top = new Color32(0x8A, 0x8E, 0x98, 0xFF);
+            return MakeSprite(16, 16, (x, y) =>
+            {
+                if (y >= 12 && y <= 14 && x >= 2 && x <= 13) return top;
+                if (y >= 3 && y <= 11 && x >= 4 && x <= 11) return stone;
+                if (y <= 2 && x >= 3 && x <= 12) return stone;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }

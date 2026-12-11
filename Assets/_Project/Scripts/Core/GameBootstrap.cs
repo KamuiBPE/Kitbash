@@ -46,6 +46,8 @@ namespace Kitbash
         private InventoryUI _inventoryUI;
         private Health _playerHealth;
         private PlayerCombat _combat;
+        private ShopDialogUI _shopDialog;
+        private readonly System.Collections.Generic.List<ShopItem> _shopItems = new System.Collections.Generic.List<ShopItem>();
         private readonly System.Random _debugRng = new System.Random(20261211);
         private System.Random _lootRng = new System.Random(1);
 
@@ -64,6 +66,7 @@ namespace Kitbash
             BuildHud();
             SetupWeapon();
             SetupInventory();
+            _shopDialog = gameObject.AddComponent<ShopDialogUI>();
 
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
@@ -75,6 +78,12 @@ namespace Kitbash
         private void Update()
         {
             if (_player == null) return;
+
+            // 购买对话框打开时暂停，其他输入不响应
+            if (_shopDialog != null && _shopDialog.IsOpen) return;
+
+            // 商人房内允许出售
+            UpdateSellState();
 
             // 背包打开时隐藏 HUD 与小地图
             if (_inventoryUI != null)
@@ -239,23 +248,114 @@ namespace Kitbash
             return CreateChestAt((Vector2)_player.transform.position + new Vector2(2f, 0f));
         }
 
-        /// <summary>商人房：火堆 + 商人占位（商品与购买在 M5 后半段接入）。</summary>
+        /// <summary>商人房：火堆 + 商人 + 4×2 商品台（第七章）。</summary>
         private void CreateMerchantCamp(RoomNode room)
         {
             var fire = new GameObject("MerchantFire");
             fire.transform.SetParent(_levelRoot, false);
-            fire.transform.position = room.Center + new Vector2(-1.5f, 0f);
+            fire.transform.position = room.Center + new Vector2(2.4f, 0f);
             var fireSr = fire.AddComponent<SpriteRenderer>();
             fireSr.sprite = PixelArt.CampfireSprite();
             fireSr.sortingOrder = 4;
 
             var merchant = new GameObject("Merchant");
             merchant.transform.SetParent(_levelRoot, false);
-            merchant.transform.position = room.Center + new Vector2(0.8f, 0f);
+            merchant.transform.position = room.Center + new Vector2(3.4f, 0f);
             var merchantSr = merchant.AddComponent<SpriteRenderer>();
             merchantSr.sprite = PixelArt.PlayerSprite(true);
             merchantSr.color = new Color(0.95f, 0.85f, 0.6f);
             merchantSr.sortingOrder = 6;
+
+            CreateShopAt(room.Center + new Vector2(-1.5f, 0.4f));
+        }
+
+        /// <summary>4×2 商品台：上排四个部件（200G）、下排四颗宝石（100G）。</summary>
+        private void CreateShopAt(Vector2 center)
+        {
+            var parts = LootService.RollShopParts(_layer, _lootRng);
+            var gems = LootService.RollGems(4, _lootRng);
+
+            for (int i = 0; i < 4; i++)
+            {
+                CreateShopPedestal(center + new Vector2(-2.4f + i * 1.6f, 1.5f), parts[i], GemType.Attack, 200);
+                CreateShopPedestal(center + new Vector2(-2.4f + i * 1.6f, -0.1f), null, gems[i], 100);
+            }
+        }
+
+        private ShopItem CreateShopPedestal(Vector2 position, PartInstance part, GemType gem, int price)
+        {
+            var go = new GameObject("ShopItem");
+            go.transform.SetParent(_levelRoot, false);
+            go.transform.position = position;
+
+            var stand = go.AddComponent<SpriteRenderer>();
+            stand.sprite = PixelArt.PedestalSprite();
+            stand.sortingOrder = 4;
+
+            var iconGo = new GameObject("Icon");
+            iconGo.transform.SetParent(go.transform, false);
+            iconGo.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+            if (part == null) iconGo.transform.localScale = Vector3.one * 0.7f;
+
+            var icon = iconGo.AddComponent<SpriteRenderer>();
+            icon.sprite = part != null
+                ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 10)
+                : PixelArt.GemSprite(gem);
+            icon.sortingOrder = 6;
+
+            var item = go.AddComponent<ShopItem>();
+            item.Setup(this, _inventory, part, gem, price);
+            item.SetIcon(icon);
+            _shopItems.Add(item);
+            return item;
+        }
+
+        /// <summary>测试接口：在玩家旁边生成一组商品。</summary>
+        public void DebugSpawnShopNearPlayer()
+        {
+            CreateShopAt((Vector2)_player.transform.position + new Vector2(0f, 2.5f));
+        }
+
+        /// <summary>商人房内每帧同步“可出售”状态给背包。</summary>
+        private void UpdateSellState()
+        {
+            if (_inventoryUI == null) return;
+            _inventoryUI.CanSell = IsInMerchantRoom();
+            _inventoryUI.SellCallback = SellFromBag;
+        }
+
+        private bool IsInMerchantRoom()
+        {
+            if (_graph == null || _player == null) return false;
+            Vector2 p = _player.transform.position;
+            for (int i = 0; i < _graph.Rooms.Count; i++)
+            {
+                var room = _graph.Rooms[i];
+                if (room.Type == RoomType.Merchant && room.WorldRect.Contains(p)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>出售背包物品：部件 20 / 宝石 40，仅在商人房内有效（6.4）。</summary>
+        public void SellFromBag(int index, bool isGem)
+        {
+            if (!IsInMerchantRoom()) return;
+            SellInternal(index, isGem);
+        }
+
+        /// <summary>测试用：跳过商人房判定执行出售（验证金币与移除）。</summary>
+        public void DebugSell(int index, bool isGem)
+        {
+            SellInternal(index, isGem);
+        }
+
+        private void SellInternal(int index, bool isGem)
+        {
+            int price = isGem ? 40 : 20;
+            bool removed = isGem ? _inventory.DestroyGem(index) : _inventory.DestroyPart(index);
+            if (!removed) return;
+            AddGold(price);
+            Debug.Log("[Shop] sold " + (isGem ? "gem" : "part") + " for " + price);
         }
 
         /// <summary>金币入账。</summary>
@@ -265,6 +365,21 @@ namespace Kitbash
             Gold += amount;
             if (_hud != null) _hud.SetGold(Gold);
         }
+
+        /// <summary>尝试消费金币。</summary>
+        public bool TrySpendGold(int amount)
+        {
+            if (amount < 0 || Gold < amount) return false;
+            Gold -= amount;
+            if (_hud != null) _hud.SetGold(Gold);
+            return true;
+        }
+
+        /// <summary>购买对话框（测试用）。</summary>
+        public ShopDialogUI ShopDialog => _shopDialog;
+
+        /// <summary>商店商品列表（测试用）。</summary>
+        public System.Collections.Generic.List<ShopItem> ShopItems => _shopItems;
 
         /// <summary>打开宝箱：按 5.7 产出部件与宝石。</summary>
         public void OpenChest(Chest chest)

@@ -11,6 +11,10 @@ namespace Kitbash.UI
     {
         public InventoryModel Model;
 
+        /// <summary>商人房内才允许出售（6.4）。</summary>
+        public bool CanSell;
+        public System.Action<int, bool> SellCallback;
+
         private enum SelKind { None, PartBag, GemBag, Equip }
         private struct Selection
         {
@@ -188,17 +192,32 @@ namespace Kitbash.UI
 
         private void DrawContextMenu()
         {
-            Rect box = new Rect(_menuPos.x, _menuPos.y, 160 * _scale, 100 * _scale);
+            float height = CanSell ? 144f : 100f;
+            Rect box = new Rect(_menuPos.x, _menuPos.y, 160 * _scale, height * _scale);
             Fill(box, new Color(0.1f, 0.11f, 0.14f, 0.98f));
             Outline(box, new Color(0.4f, 0.42f, 0.5f, 1f));
 
-            if (GUI.Button(new Rect(box.x + 8 * _scale, box.y + 8 * _scale, 144 * _scale, 34 * _scale), "DESTROY"))
+            float y = box.y + 8 * _scale;
+            if (CanSell)
+            {
+                string sellLabel = _menuIsGem ? "SELL 40G" : "SELL 20G";
+                if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), sellLabel))
+                {
+                    SellCallback?.Invoke(_menuIndex, _menuIsGem);
+                    _menuOpen = false;
+                }
+                y += 42 * _scale;
+            }
+
+            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "DESTROY"))
             {
                 if (_menuIsGem) Model.DestroyGem(_menuIndex);
                 else Model.DestroyPart(_menuIndex);
                 _menuOpen = false;
             }
-            if (GUI.Button(new Rect(box.x + 8 * _scale, box.y + 50 * _scale, 144 * _scale, 34 * _scale), "CANCEL"))
+            y += 42 * _scale;
+
+            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "CANCEL"))
             {
                 _menuOpen = false;
             }
