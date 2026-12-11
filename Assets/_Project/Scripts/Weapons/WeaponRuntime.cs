@@ -1,0 +1,136 @@
+// WeaponRuntime.cs
+// 作用：一把由四个部件组成的武器——负责汇总词条与宝石效果，得到角色面板加成。
+// 技巧：宝石分“数值/机制”两类，机制宝石同种只生效一颗；混沌/精纯按四个部件的武器类型分布计算。
+using System.Collections.Generic;
+
+namespace Kitbash.Weapons
+{
+    /// <summary>四部位武器运行时数据与属性结算。</summary>
+    public class WeaponRuntime
+    {
+        public readonly PartInstance[] Parts = new PartInstance[4];
+
+        // 面板加成（由 Recalculate 计算）
+        public int BonusHealth;
+        public int BonusAttack;
+        public int BonusDefensePercent;
+        public int BonusAttackSpeedPercent;
+        public int BonusLifestealPercent;
+        public int AlchemyGoldPerKill;
+
+        public PartInstance Get(PartSlot slot) => Parts[(int)slot];
+
+        public void SetPart(PartSlot slot, PartInstance part)
+        {
+            Parts[(int)slot] = part;
+            Recalculate();
+        }
+
+        /// <summary>是否四个部位齐全（初始武器与正常运行都应为 true）。</summary>
+        public bool IsComplete
+        {
+            get
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    if (Parts[i] == null) return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>重新汇总四部位词条 + 已生效宝石。</summary>
+        public void Recalculate()
+        {
+            BonusHealth = 0;
+            BonusAttack = 0;
+            BonusDefensePercent = 0;
+            BonusAttackSpeedPercent = 0;
+            BonusLifestealPercent = 0;
+            AlchemyGoldPerKill = 0;
+
+            var effectiveMechanism = new HashSet<GemType>();
+            bool hasChaos = false;
+            bool hasPurity = false;
+
+            for (int i = 0; i < 4; i++)
+            {
+                var part = Parts[i];
+                if (part == null) continue;
+
+                // 部件词条：首=生命、中=攻击、后=防御、末=攻速
+                switch (part.Slot)
+                {
+                    case PartSlot.Head: BonusHealth += part.StatValue; break;
+                    case PartSlot.Mid: BonusAttack += part.StatValue; break;
+                    case PartSlot.Rear: BonusDefensePercent += part.StatValue; break;
+                    case PartSlot.Tip: BonusAttackSpeedPercent += part.StatValue; break;
+                }
+
+                // 宝石：机制宝石同种只生效一颗
+                for (int s = 0; s < part.SocketCount && s < 4; s++)
+                {
+                    if (!part.HasGem(s)) continue;
+                    GemType gem = part.GemAt(s);
+
+                    if (GemRules.KindOf(gem) == GemKind.Mechanism)
+                    {
+                        if (!effectiveMechanism.Add(gem)) continue;
+                        if (gem == GemType.Chaos) hasChaos = true;
+                        else if (gem == GemType.Purity) hasPurity = true;
+                        continue;
+                    }
+
+                    switch (gem)
+                    {
+                        case GemType.Attack: BonusAttack += 3; break;
+                        case GemType.Defense: BonusDefensePercent += 10; break;
+                        case GemType.Health: BonusHealth += 10; break;
+                        case GemType.AttackSpeed: BonusAttackSpeedPercent += 15; break;
+                        case GemType.Lifesteal: BonusLifestealPercent += 10; break;
+                        case GemType.Alchemy: AlchemyGoldPerKill += 5; break;
+                    }
+                }
+            }
+
+            // 混沌：每有一个部件的武器类型与其他三个都不同，+2 攻击
+            if (hasChaos) BonusAttack += CountUniqueTypeParts() * 2;
+            // 精纯：每有一个部件与其他部件同类型，+2 攻击
+            if (hasPurity) BonusAttack += CountMatchingTypeParts() * 2;
+        }
+
+        /// <summary>武器类型只出现一次的部位数量（混沌宝石用）。</summary>
+        public int CountUniqueTypeParts()
+        {
+            int count = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (Parts[i] == null) continue;
+                int same = 0;
+                for (int j = 0; j < 4; j++)
+                {
+                    if (Parts[j] != null && Parts[j].Weapon == Parts[i].Weapon) same++;
+                }
+                if (same == 1) count++;
+            }
+            return count;
+        }
+
+        /// <summary>同类型至少有另一个同伴的部位数量（精纯宝石用）。</summary>
+        public int CountMatchingTypeParts()
+        {
+            int count = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (Parts[i] == null) continue;
+                int same = 0;
+                for (int j = 0; j < 4; j++)
+                {
+                    if (Parts[j] != null && Parts[j].Weapon == Parts[i].Weapon) same++;
+                }
+                if (same >= 2) count++;
+            }
+            return count;
+        }
+    }
+}

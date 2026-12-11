@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using Kitbash.Map;
 using Kitbash.UI;
+using Kitbash.Weapons;
 
 namespace Kitbash
 {
@@ -28,7 +29,11 @@ namespace Kitbash
         private Transform _lobbyRoot;
         private Transform _lobbyPortal;
         private Vector3 _lobbySpawn;
+        private Vector3[] _rackPositions;
         private bool _inLobby = true;
+
+        private WeaponRuntime _weapon;
+        private WeaponView _weaponView;
 
         private int _seed;
         private int _layer = 1;
@@ -42,6 +47,7 @@ namespace Kitbash
             BuildCameraAndLight();
             BuildPlayer();
             BuildHud();
+            SetupWeapon();
 
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
@@ -54,19 +60,62 @@ namespace Kitbash
         {
             if (_player == null) return;
 
-            // 初始房：走到入口门旁按 F 进入地牢
+            // 初始房：走到武器架旁按 F 选武器；走到入口门旁按 F 进入地牢
             if (_inLobby)
             {
-                if (_lobbyPortal == null) return;
-                if (Vector2.Distance(_player.transform.position, _lobbyPortal.position) > 1.4f) return;
-                if (Input.GetKeyDown(KeyCode.F)) EnterDungeon();
+                if (Input.GetKeyDown(KeyCode.F))
+                {
+                    if (TryPickRack()) return;
+                    if (_lobbyPortal != null &&
+                        Vector2.Distance(_player.transform.position, _lobbyPortal.position) <= 1.4f)
+                    {
+                        EnterDungeon();
+                        return;
+                    }
+                }
                 return;
             }
 
-            // 地牢内：站在出口传送门旁按 F 进入下一层
+            // 地牢内：站在出口传送门旁按 F 进入下一层；数字键 1/2/3 是调试换武器
+            if (Input.GetKeyDown(KeyCode.Alpha1)) SelectWeapon(WeaponType.KnightSword);
+            if (Input.GetKeyDown(KeyCode.Alpha2)) SelectWeapon(WeaponType.Spear);
+            if (Input.GetKeyDown(KeyCode.Alpha3)) SelectWeapon(WeaponType.Axe);
+
             if (_portal == null) return;
             if (Vector2.Distance(_player.transform.position, _portal.position) > 1.3f) return;
             if (Input.GetKeyDown(KeyCode.F)) NextLayer();
+        }
+
+        /// <summary>站在武器架旁按 F：把整套武器换成该类型（策划案 3.7）。</summary>
+        private bool TryPickRack()
+        {
+            if (_rackPositions == null) return false;
+            for (int i = 0; i < _rackPositions.Length; i++)
+            {
+                if (Vector2.Distance(_player.transform.position, _rackPositions[i]) > 0.9f) continue;
+                SelectWeapon((WeaponType)i);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>换武器：整套四个部位都换成同一种武器类型，外观立即刷新。</summary>
+        public void SelectWeapon(WeaponType type)
+        {
+            _weapon = WeaponFactory.CreateDefault(type);
+            if (_weaponView != null) _weaponView.SetWeapon(_weapon);
+            if (_hud != null) _hud.SetWeapon(_weapon, type);
+            Debug.Log("[Weapon] selected " + type);
+        }
+
+        public WeaponRuntime Weapon => _weapon;
+
+        /// <summary>测试用：给玩家换一把随机武器（验证不同贴图组合）。</summary>
+        public void DebugRandomWeapon()
+        {
+            _weapon = WeaponFactory.CreateRandomWeapon(_layer, new System.Random(System.Environment.TickCount));
+            _weaponView.SetWeapon(_weapon);
+            _hud.SetWeapon(_weapon, _weapon.Parts[0].Weapon);
         }
 
         /// <summary>进入初始房（大厅）：建筑一次后常驻，进入地牢时隐藏。</summary>
@@ -78,6 +127,7 @@ namespace Kitbash
                 _lobbyRoot = lobby.Root;
                 _lobbyPortal = lobby.Portal;
                 _lobbySpawn = lobby.Spawn;
+                _rackPositions = lobby.RackPositions;
             }
 
             _lobbyRoot.gameObject.SetActive(true);
@@ -212,7 +262,7 @@ namespace Kitbash
             rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
 
             var col = go.AddComponent<CircleCollider2D>();
-            col.radius = 0.18f;
+            col.radius = 0.28f;
 
             _player = go.AddComponent<PlayerController>();
 
@@ -226,6 +276,19 @@ namespace Kitbash
             _hud.Bind(_player);
 
             gameObject.AddComponent<ScreenshotHotkey>();
+        }
+
+        /// <summary>创建挂在角色右侧的手持武器视图，并给出默认骑士剑（3.7）。</summary>
+        private void SetupWeapon()
+        {
+            var go = new GameObject("Weapon");
+            go.transform.SetParent(_player.transform, false);
+            go.transform.localPosition = new Vector3(0.55f, 0.1f, 0f);
+
+            _weaponView = go.AddComponent<WeaponView>();
+            _weaponView.Build();
+
+            SelectWeapon(WeaponType.KnightSword);
         }
 
         private void TryStartAutoTest()

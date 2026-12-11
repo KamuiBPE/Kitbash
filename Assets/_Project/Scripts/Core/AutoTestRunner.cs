@@ -1,10 +1,11 @@
 // AutoTestRunner.cs
-// 作用：-autotest 启动时自动跑“初始房→进入地牢→移动→大地图→下一层→门洞→Boss 符号”并截图，用于无人值守验收。
-// 技巧：通过玩家/地图的测试接口驱动，不依赖窗口焦点；截图落在游戏根目录 Screenshots/。
+// 作用：-autotest 启动时自动跑“初始房换武器→进入地牢→移动→大地图→下一层→门洞→Boss 符号”并截图。
+// 技巧：通过玩家/地图/武器的测试接口驱动，不依赖窗口焦点；截图落在游戏根目录 Screenshots/。
 using System.Collections;
 using System.IO;
 using UnityEngine;
 using Kitbash.UI;
+using Kitbash.Weapons;
 
 namespace Kitbash
 {
@@ -30,40 +31,51 @@ namespace Kitbash
 
         private IEnumerator Run()
         {
-            // 1) 初始房
+            // 1) 初始房：默认骑士剑
             yield return new WaitForSeconds(0.8f);
-            Shot("01_lobby");
+            Shot("01_lobby_sword");
             yield return null;
 
-            // 2) 进入地牢第一层
+            // 2) 武器架换成长枪（整套四部位）
+            _boot.SelectWeapon(WeaponType.Spear);
+            yield return new WaitForSeconds(0.35f);
+            Shot("02_lobby_spear");
+            yield return null;
+
+            // 3) 换成巨斧
+            _boot.SelectWeapon(WeaponType.Axe);
+            yield return new WaitForSeconds(0.35f);
+            Shot("03_lobby_axe");
+            yield return null;
+
+            // 4) 进入地牢，武器带进局内
             _boot.EnterDungeon();
             yield return new WaitForSeconds(0.6f);
-            Shot("02_spawn");
+            Shot("04_dungeon_weapon");
             yield return null;
 
-            // 3) 出生房内移动
+            // 5) 出生房内移动
             _player.SetTestInput(Vector2.right);
             yield return new WaitForSeconds(0.8f);
             _player.SetTestInput(Vector2.zero);
-            Shot("03_room");
+            Shot("05_room");
             yield return null;
-            yield return new WaitForSeconds(0.3f);
 
-            // 4) 大地图（截图在帧末完成，必须先等一帧再关闭）
+            // 6) 大地图（截图在帧末完成，必须先等一帧再关闭）
             _map.SetBigMap(true);
             yield return new WaitForSeconds(0.3f);
-            Shot("04_bigmap");
+            Shot("06_bigmap");
             yield return null;
             _map.SetBigMap(false);
             yield return new WaitForSeconds(0.3f);
 
-            // 5) 下一层
+            // 7) 下一层
             _boot.NextLayer();
             yield return new WaitForSeconds(0.6f);
-            Shot("05_layer2");
+            Shot("07_layer2");
             yield return null;
 
-            // 6) 门洞通行：站到通道中心，沿通道走进房间
+            // 8) 门洞通行：站到通道中心，沿通道走进房间
             var graph = _boot.Graph;
             if (graph != null && graph.Corridors.Count > 0)
             {
@@ -81,11 +93,11 @@ namespace Kitbash
                 _player.SetTestInput(Vector2.zero);
                 float moved = Vector2.Distance(start, _player.transform.position);
                 Debug.Log("[AutoTest] door walk moved=" + moved.ToString("F2"));
-                Shot("06_door");
+                Shot("08_door");
                 yield return null;
             }
 
-            // 7) 第三层 Boss 房：站到 Boss 房外侧 2.5 格，验证小地图提前显示 Boss 符号（3.3）
+            // 9) 第三层 Boss 房：验证小地图提前显示 Boss 符号（3.3）
             _boot.DebugLoadLayer(3);
             yield return new WaitForSeconds(0.5f);
             var layer3 = _boot.Graph;
@@ -97,7 +109,7 @@ namespace Kitbash
                     bossRoom.Center.y - bossRoom.Height * 0.5f - 2.5f,
                     0f);
                 yield return new WaitForSeconds(0.4f);
-                Shot("07_boss_near");
+                Shot("09_boss_near");
                 yield return null;
             }
 

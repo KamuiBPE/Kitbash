@@ -19,6 +19,7 @@ namespace Kitbash.Map
             public Transform Root;
             public Transform Portal;
             public Vector3 Spawn;
+            public Vector3[] RackPositions;
         }
 
         /// <summary>
@@ -73,11 +74,13 @@ namespace Kitbash.Map
             portalSr.sortingOrder = 2;
 
             // 入口旁三个武器架（M3 接武器选择，M2 只做展示）
+            var rackPositions = new Vector3[3];
             for (int i = 0; i < 3; i++)
             {
                 var rack = new GameObject("WeaponRack_" + i);
                 rack.transform.SetParent(root, false);
                 rack.transform.position = new Vector2(c.x + 3f, c.y + 2f - i * 2f);
+                rackPositions[i] = rack.transform.position;
 
                 var rackSr = rack.AddComponent<SpriteRenderer>();
                 rackSr.sprite = PixelArt.WeaponIcon(i);
@@ -88,7 +91,8 @@ namespace Kitbash.Map
             {
                 Root = root,
                 Portal = portal.transform,
-                Spawn = new Vector3(c.x - w * 0.5f + 1.6f, c.y, 0f)
+                Spawn = new Vector3(c.x - w * 0.5f + 1.6f, c.y, 0f),
+                RackPositions = rackPositions
             };
         }
 

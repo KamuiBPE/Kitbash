@@ -9,7 +9,7 @@ namespace Kitbash.EditorTools
     /// <summary>像素素材统一导入规则。</summary>
     public class PixelArtImporter : AssetPostprocessor
     {
-        private const string ArtFolder = "/_Project/Art/";
+        private const string ArtFolder = "/Art/";
 
         private void OnPreprocessTexture()
         {

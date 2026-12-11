@@ -65,39 +65,47 @@ namespace Kitbash
             }, new Vector2(0.5f, 0.5f));
         }
 
-        /// <summary>16×16 玩家占位图。front=true 画正脸（有眼睛），false 画背面（后脑勺）。</summary>
+        /// <summary>32×32 玩家占位图（1 单位高）。front=true 画正脸（有眼睛），false 画背面。</summary>
         public static Sprite PlayerSprite(bool front)
         {
             Color32 skin = new Color32(0xE8, 0xC3, 0x9E, 0xFF);
             Color32 hair = new Color32(0x5A, 0x3C, 0x28, 0xFF);
             Color32 tunic = new Color32(0x3B, 0x6E, 0xA5, 0xFF);
+            Color32 tunicDark = new Color32(0x2F, 0x59, 0x85, 0xFF);
             Color32 belt = new Color32(0x2A, 0x2A, 0x33, 0xFF);
             Color32 pants = new Color32(0x2F, 0x2F, 0x3A, 0xFF);
             Color32 boot = new Color32(0x1C, 0x1C, 0x22, 0xFF);
             Color32 eye = new Color32(0x1A, 0x1A, 0x1A, 0xFF);
             Color32 clear = new Color32(0, 0, 0, 0);
 
-            return MakeSprite(16, 16, (x, y) =>
+            return MakeSprite(32, 32, (x, y) =>
             {
-                bool legColumn = (x >= 5 && x <= 6) || (x >= 9 && x <= 10);
-                // 靴子只画在两条腿上，不能整行填充（否则会变成一条黑条）
-                if (y <= 1 && legColumn) return boot;
-                // 腿
-                if (y <= 4 && legColumn) return pants;
-                // 躯干（5..10 列，5..9 行）
-                if (y >= 5 && y <= 9 && x >= 5 && x <= 10) return tunic;
-                // 腰带
-                if (y == 5 && x >= 5 && x <= 10) return belt;
+                bool leftLeg = x >= 11 && x <= 14;
+                bool rightLeg = x >= 17 && x <= 20;
+
+                // 靴子与腿
+                if (y <= 2 && (leftLeg || rightLeg)) return boot;
+                if (y >= 3 && y <= 9 && (leftLeg || rightLeg)) return pants;
+
                 // 手臂
-                if (y >= 6 && y <= 8 && (x == 3 || x == 4 || x == 11 || x == 12)) return skin;
-                // 头部（5..10 列，10..14 行）
-                if (y >= 10 && y <= 14 && x >= 5 && x <= 10)
+                if (y >= 11 && y <= 19 && ((x >= 7 && x <= 9) || (x >= 22 && x <= 24))) return skin;
+
+                // 躯干
+                if (y >= 10 && y <= 20 && x >= 10 && x <= 21) return y == 10 ? belt : tunic;
+
+                // 头
+                if (y >= 21 && y <= 28 && x >= 11 && x <= 20)
                 {
-                    if (y >= 13) return hair;                 // 头发顶
-                    if (x == 5 || x == 10) return hair;       // 两侧鬓角
-                    if (front && y == 12 && (x == 6 || x == 9)) return eye; // 正面眼睛
+                    if (y >= 26) return skin;
+                    if (y >= 24 && (x == 10 || x == 21)) return hair;
+                    if (front && y == 24 && (x == 13 || x == 18)) return eye;
                     return skin;
                 }
+
+                // 头发与肩部
+                if (y >= 29 && y <= 31 && x >= 10 && x <= 21) return hair;
+                if (y >= 18 && y <= 20 && (x == 9 || x == 22)) return tunicDark;
+
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
