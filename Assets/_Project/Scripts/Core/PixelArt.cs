@@ -442,5 +442,63 @@ namespace Kitbash
                 return body;
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>
+        /// 32×32 正面角色（简化版）：只有正视屏幕一个视角，frame 0/2 站立，1/3 左右踏步。
+        /// </summary>
+        public static Sprite PlayerFront(int frame)
+        {
+            Color32 skin = new Color32(0xE8, 0xC3, 0x9E, 0xFF);
+            Color32 hair = new Color32(0x5A, 0x3C, 0x28, 0xFF);
+            Color32 tunic = new Color32(0x3B, 0x6E, 0xA5, 0xFF);
+            Color32 tunicDark = new Color32(0x2F, 0x59, 0x85, 0xFF);
+            Color32 belt = new Color32(0x2A, 0x2A, 0x33, 0xFF);
+            Color32 pants = new Color32(0x2F, 0x2F, 0x3A, 0xFF);
+            Color32 boot = new Color32(0x1C, 0x1C, 0x22, 0xFF);
+            Color32 eye = new Color32(0x1A, 0x1A, 0x1A, 0xFF);
+            Color32 clear = new Color32(0, 0, 0, 0);
+
+            int step = frame % 4;
+            int leftLift = step == 1 ? 2 : 0;
+            int rightLift = step == 3 ? 2 : 0;
+            int leftArm = step == 1 ? -1 : (step == 3 ? 1 : 0);
+            int rightArm = -leftArm;
+
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                // 左腿（x 11-14）与右腿（x 17-20），带踏步抬脚
+                if (x >= 11 && x <= 14)
+                {
+                    int ly = y - leftLift;
+                    if (ly <= 2 && ly >= 0) return boot;
+                    if (ly >= 3 && ly <= 9) return pants;
+                }
+                if (x >= 17 && x <= 20)
+                {
+                    int ry = y - rightLift;
+                    if (ry <= 2 && ry >= 0) return boot;
+                    if (ry >= 3 && ry <= 9) return pants;
+                }
+
+                // 手臂（随踏步前后摆动）
+                if (y >= 11 + leftArm && y <= 19 + leftArm && x >= 7 && x <= 9) return skin;
+                if (y >= 11 + rightArm && y <= 19 + rightArm && x >= 22 && x <= 24) return skin;
+
+                // 躯干
+                if (y >= 10 && y <= 20 && x >= 10 && x <= 21) return y == 10 ? belt : tunic;
+
+                // 头
+                if (y >= 21 && y <= 28 && x >= 11 && x <= 20)
+                {
+                    if (y >= 26) return skin;
+                    if (y >= 24 && (x == 10 || x == 21)) return hair;
+                    if (y == 24 && (x == 13 || x == 18)) return eye;
+                    return skin;
+                }
+
+                if (y >= 29 && y <= 31 && x >= 10 && x <= 21) return hair;
+                if (y >= 18 && y <= 20 && (x == 9 || x == 22)) return tunicDark;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }

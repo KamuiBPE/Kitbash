@@ -57,7 +57,19 @@ namespace Kitbash
             Shot("04_dungeon_weapon");
             yield return null;
 
-            // 5) 进入一间小怪房，验证房间激活
+            // 5) 移动与翻滚表现
+            _player.SetTestInput(Vector2.right);
+            yield return new WaitForSeconds(0.4f);
+            Shot("05_walk");
+            yield return null;
+            _player.TestDodge();
+            yield return new WaitForSeconds(0.15f);
+            Shot("05b_roll");
+            yield return null;
+            _player.SetTestInput(Vector2.zero);
+            yield return new WaitForSeconds(0.4f);
+
+            // 6) 进入一间小怪房，验证房间激活
             var enemyRoom = Object.FindObjectOfType<EnemyRoom>();
             if (enemyRoom != null)
             {

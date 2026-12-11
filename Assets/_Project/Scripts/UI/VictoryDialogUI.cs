@@ -43,11 +43,11 @@ namespace Kitbash.UI
             Fill(box, new Color(0.09f, 0.1f, 0.13f, 0.98f));
             Outline(box, new Color(0.45f, 0.48f, 0.56f, 1f));
 
-            var title = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            var title = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             title.normal.textColor = new Color(1f, 0.9f, 0.5f);
             GUI.Label(new Rect(box.x + 20f, box.y + 20f, box.width - 40f, 48f), "击败 Boss！", title);
 
-            var body = new GUIStyle(GUI.skin.label) { fontSize = 24, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            var body = new GUIStyle(GUI.skin.label) { fontSize = 32, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             body.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
             GUI.Label(new Rect(box.x + 30f, box.y + 80f, box.width - 60f, 90f),
                 "若选择继续游玩，将在初始房重生。\n返回主菜单将结束本局。", body);

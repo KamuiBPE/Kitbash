@@ -49,32 +49,32 @@ namespace Kitbash.UI
 
             Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.6f));
 
-            var box = new Rect(Screen.width * 0.5f - 260f, Screen.height * 0.5f - 120f, 520f, 240f);
+            var box = new Rect(Screen.width * 0.5f - 380f, Screen.height * 0.5f - 170f, 760f, 340f);
             Fill(box, new Color(0.09f, 0.1f, 0.13f, 0.98f));
             Outline(box, new Color(0.45f, 0.48f, 0.56f, 1f));
 
-            var title = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold };
+            var title = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold };
             title.normal.textColor = new Color(0.95f, 0.92f, 0.8f);
-            GUI.Label(new Rect(box.x + 20f, box.y + 16f, 480f, 30f), "商店", title);
+            GUI.Label(new Rect(box.x + 20f, box.y + 16f, 480f, 52f), "商店", title);
 
-            GUI.Label(new Rect(box.x + 20f, box.y + 58f, 480f, 36f), Current.Label, Style(24));
-            GUI.Label(new Rect(box.x + 20f, box.y + 92f, 480f, 34f), Current.Detail, Style(24));
-            GUI.Label(new Rect(box.x + 20f, box.y + 124f, 480f, 34f),
+            GUI.Label(new Rect(box.x + 20f, box.y + 56f, 720f, 52f), Current.Label, Style(40));
+            GUI.Label(new Rect(box.x + 20f, box.y + 100f, 720f, 52f), Current.Detail, Style(36));
+            GUI.Label(new Rect(box.x + 20f, box.y + 158f, 720f, 44f),
                 string.Format("价格 {0} 金币    你的金币 {1}", Current.Price, GameBootstrap.Instance != null ? GameBootstrap.Instance.Gold : 0),
-                Style(12));
+                Style(24));
 
             if (!string.IsNullOrEmpty(_message))
             {
-                var msg = Style(12);
+                var msg = Style(24);
                 msg.normal.textColor = new Color(1f, 0.6f, 0.4f);
-                GUI.Label(new Rect(box.x + 20f, box.y + 156f, 480f, 34f), _message, msg);
+                GUI.Label(new Rect(box.x + 20f, box.y + 206f, 720f, 44f), _message, msg);
             }
 
-            if (GUI.Button(new Rect(box.x + 20f, box.y + 180f, 220f, 40f), "购买"))
+            if (GUI.Button(new Rect(box.x + 30f, box.y + 258f, 300f, 56f), "购买"))
             {
                 Buy();
             }
-            if (GUI.Button(new Rect(box.x + 280f, box.y + 180f, 220f, 40f), "取消"))
+            if (GUI.Button(new Rect(box.x + 430f, box.y + 258f, 300f, 56f), "取消"))
             {
                 Close();
             }

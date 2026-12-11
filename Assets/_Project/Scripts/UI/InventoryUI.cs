@@ -79,12 +79,12 @@ namespace Kitbash.UI
 
         private void DrawTitle()
         {
-            GUI.Label(Rect(120, 52, 900, 56), "背包（B / Esc 关闭）", _title);
+            GUI.Label(Rect(120, 40, 1000, 74), "背包（B / Esc 关闭）", _title);
         }
 
         private void DrawPartsBag()
         {
-            GUI.Label(Rect(120, 108, 400, 42), "部件背包 5 x 10", _label);
+            GUI.Label(Rect(120, 110, 500, 58), "部件背包 5 x 10", _label);
 
             const float cell = 58f;
             const float gap = 4f;
@@ -93,11 +93,11 @@ namespace Kitbash.UI
                 for (int col = 0; col < InventoryModel.BagWidth; col++)
                 {
                     int index = row * InventoryModel.BagWidth + col;
-                    Rect r = Rect(120 + col * (cell + gap), 150 + row * (cell + gap), cell, cell);
+                    Rect r = Rect(120 + col * (cell + gap), 196 + row * (cell + gap), cell, cell);
                     DrawCell(r, Model.PartsBag[index] != null);
                     if (Model.PartsBag[index] != null)
                     {
-                        DrawPartIcon(r, Model.PartsBag[index], 34);
+                        DrawPartIcon(r, Model.PartsBag[index], 10);
                     }
                     if (_selected.Kind == SelKind.PartBag && _selected.Index == index) Outline(r, Color.yellow);
                 }
@@ -106,7 +106,7 @@ namespace Kitbash.UI
 
         private void DrawGemsBag()
         {
-            GUI.Label(Rect(1480, 108, 400, 42), "宝石背包 5 x 10", _label);
+            GUI.Label(Rect(1420, 110, 500, 58), "宝石背包 5 x 10", _label);
 
             const float cell = 56f;
             const float gap = 4f;
@@ -115,7 +115,7 @@ namespace Kitbash.UI
                 for (int col = 0; col < InventoryModel.BagWidth; col++)
                 {
                     int index = row * InventoryModel.BagWidth + col;
-                    Rect r = Rect(1480 + col * (cell + gap), 150 + row * (cell + gap), cell, cell);
+                    Rect r = Rect(1480 + col * (cell + gap), 196 + row * (cell + gap), cell, cell);
                     DrawCell(r, Model.GemsBag[index] >= 0);
                     if (Model.GemsBag[index] >= 0)
                     {
@@ -128,13 +128,13 @@ namespace Kitbash.UI
 
         private void DrawEquipment()
         {
-            GUI.Label(Rect(760, 108, 500, 42), "装备（首 / 中 / 后 / 末）", _label);
+            GUI.Label(Rect(700, 110, 700, 58), "装备（首 / 中 / 后 / 末）", _label);
 
             const float slot = 96f;
             for (int i = 0; i < 4; i++)
             {
                 var slotType = (PartSlot)i;
-                float y = 150 + i * 118f;
+                float y = 196 + i * 118f;
                 Rect r = Rect(830, y, slot, slot);
                 DrawCell(r, true);
                 var part = Model.Weapon.Get(slotType);
@@ -180,7 +180,7 @@ namespace Kitbash.UI
                 w.BonusDefensePercent,
                 100 + w.BonusAttackSpeedPercent,
                 w.BonusLifestealPercent);
-            GUI.Label(Rect(760, 648, 700, 44), text, _label);
+            GUI.Label(Rect(520, 648, 1400, 64), text, _label);
         }
 
         private void DrawHint()
@@ -325,11 +325,11 @@ namespace Kitbash.UI
                 for (int col = 0; col < InventoryModel.BagWidth; col++)
                 {
                     int i = row * InventoryModel.BagWidth + col;
-                    if (Rect(120 + col * (cell + gap), 150 + row * (cell + gap), cell, cell).Contains(m))
+                    if (Rect(120 + col * (cell + gap), 196 + row * (cell + gap), cell, cell).Contains(m))
                     {
                         if (Model.PartsBag[i] != null) { isGem = false; index = i; return true; }
                     }
-                    if (Rect(1480 + col * (cell + gap), 150 + row * (cell + gap), cell, cell).Contains(m))
+                    if (Rect(1480 + col * (cell + gap), 196 + row * (cell + gap), cell, cell).Contains(m))
                     {
                         if (Model.GemsBag[i] >= 0) { isGem = true; index = i; return true; }
                     }
@@ -345,7 +345,7 @@ namespace Kitbash.UI
             const float size = 96f;
             for (int i = 0; i < 4; i++)
             {
-                if (Rect(830, 150 + i * 118f, size, size).Contains(m))
+                if (Rect(830, 196 + i * 118f, size, size).Contains(m))
                 {
                     slot = (PartSlot)i;
                     return true;
@@ -359,7 +359,7 @@ namespace Kitbash.UI
         {
             for (int i = 0; i < 4; i++)
             {
-                float y = 150 + i * 118f;
+                float y = 196 + i * 118f;
                 for (int s = 0; s < 4; s++)
                 {
                     float sx = s < 2 ? 770f : 936f;
@@ -457,11 +457,11 @@ namespace Kitbash.UI
         private void InitStyles()
         {
             if (_label != null) return;
-            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24 * _scale) };
+            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(48 * _scale) };
             _label.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
-            _small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(12 * _scale) };
+            _small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24 * _scale) };
             _small.normal.textColor = new Color(0.8f, 0.83f, 0.9f);
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(36 * _scale), fontStyle = FontStyle.Bold };
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(48 * _scale), fontStyle = FontStyle.Bold };
             _title.normal.textColor = new Color(0.95f, 0.92f, 0.8f);
 
             var font = UIFont.Get();
@@ -529,6 +529,7 @@ namespace Kitbash.UI
         }
     }
 }
+
 
 
 

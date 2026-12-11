@@ -1,54 +1,51 @@
 // PlayerController.cs
-// 作用：M1 的玩家控制——八向移动、鼠标四象限朝向、0.8 秒全程无敌的闪避（可二连，二连后 1 秒冷却）。
-// 技巧：Rigidbody2D 负责与墙体碰撞；朝向只切两套贴图 + flipX，得到策划案 4.4 的四个形象；计时全部用 deltaTime。
+// 作用：玩家的移动手感与表现——加速度/减速度、0.4 秒翻滚（全程无敌 + 贴图转一圈）、正面踏步动画。
+// 技巧：速度用 MoveTowards 逼近目标速度，起步与急停都有缓冲；翻滚期间锁定方向与速度，结束时复位旋转。
 using UnityEngine;
 
 namespace Kitbash
 {
-    /// <summary>
-    /// 玩家移动与闪避。所有参数默认值取自策划案 4.1 / 4.4 / 4.5。
-    /// </summary>
+    /// <summary>玩家移动、翻滚与动画。</summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public class PlayerController : MonoBehaviour
     {
-        [Header("移动")]
-        [Tooltip("常规移动速度（单位/秒，1 单位=32px）")]
+        [Header("移动手感")]
+        [Tooltip("最大移动速度（单位/秒）")]
         public float moveSpeed = 3.5f;
+        [Tooltip("起步加速度（越大越跟手）")]
+        public float acceleration = 30f;
+        [Tooltip("松开按键后的减速度")]
+        public float deceleration = 45f;
 
-        [Header("闪避（策划案 4.1）")]
-        [Tooltip("闪避动作持续时间，全程无敌")]
-        public float dodgeDuration = 0.8f;
-        [Tooltip("闪避位移速度")]
-        public float dodgeSpeed = 9f;
-        [Tooltip("可连续闪避次数")]
+        [Header("翻滚（4.1）")]
+        [Tooltip("翻滚持续时间，全程无敌")]
+        public float dodgeDuration = 0.4f;
+        [Tooltip("翻滚速度")]
+        public float dodgeSpeed = 10f;
+        [Tooltip("可连续翻滚次数")]
         public int maxDodgeCharges = 2;
-        [Tooltip("两次闪避用尽后的内置冷却")]
+        [Tooltip("两次翻滚用尽后的冷却")]
         public float dodgeRechargeDelay = 1f;
 
-        // 运行时状态
         private Rigidbody2D _rb;
         private SpriteRenderer _sr;
-        private Camera _cam;
-        private Sprite _frontSprite;
-        private Sprite _backSprite;
+        private Sprite _idle;
+        private Sprite[] _walkFrames;
 
         private Vector2 _input;
+        private Vector2 _velocity;
         private bool _dodging;
         private float _dodgeTimer;
         private Vector2 _dodgeDir;
         private int _charges;
         private float _rechargeTimer;
-        private bool _facingFront = true;
+        private float _animTime;
 
-        // 自动化测试用：允许外部直接注入移动/瞄准，避免依赖窗口焦点与真实键鼠
+        // 自动化测试注入
         private bool _useTestInput;
         private Vector2 _testInput;
-        private bool _useTestAim;
-        private Vector2 _testAimWorld;
 
-        /// <summary>闪避中 = 全程无敌（后续受击判定直接读这个属性）。</summary>
         public bool IsInvulnerable => _dodging;
-        /// <summary>剩余闪避次数，HUD 与后续 UI 使用。</summary>
         public int DodgeCharges => _charges;
         public bool IsDodging => _dodging;
 
@@ -56,30 +53,45 @@ namespace Kitbash
         {
             _rb = GetComponent<Rigidbody2D>();
             _sr = GetComponentInChildren<SpriteRenderer>();
-            _cam = Camera.main;
-            _frontSprite = PixelArt.PlayerSprite(true);
-            _backSprite = PixelArt.PlayerSprite(false);
-            _sr.sprite = _frontSprite;
+
+            _walkFrames = new[]
+            {
+                PixelArt.PlayerFront(0),
+                PixelArt.PlayerFront(1),
+                PixelArt.PlayerFront(2),
+                PixelArt.PlayerFront(3)
+            };
+            _idle = _walkFrames[0];
+            _sr.sprite = _idle;
+            _sr.flipX = false;
             _charges = maxDodgeCharges;
         }
 
         private void Update()
         {
             ReadMoveInput();
-            UpdateFacing();
             UpdateDodge();
+            UpdateAnimation();
         }
 
         private void FixedUpdate()
         {
-            // 闪避时沿锁定方向冲刺，否则按输入移动
-            _rb.linearVelocity = _dodging ? _dodgeDir * dodgeSpeed : _input * moveSpeed;
+            if (_dodging)
+            {
+                _velocity = _dodgeDir * dodgeSpeed;
+            }
+            else
+            {
+                Vector2 target = _input * moveSpeed;
+                float rate = _input.sqrMagnitude > 0.001f ? acceleration : deceleration;
+                _velocity = Vector2.MoveTowards(_velocity, target, rate * Time.fixedDeltaTime);
+            }
+
+            _rb.linearVelocity = _velocity;
         }
 
-        /// <summary>读取 WASD / 方向键，归一化，避免斜向速度更快。</summary>
         private void ReadMoveInput()
         {
-            // 自动化测试模式：直接使用注入的方向
             if (_useTestInput)
             {
                 _input = _testInput.sqrMagnitude > 0.0001f ? _testInput.normalized : Vector2.zero;
@@ -95,40 +107,9 @@ namespace Kitbash
             _input = new Vector2(x, y).normalized;
         }
 
-        /// <summary>
-        /// 鼠标四象限决定朝向（策划案 4.4）：
-        /// 指针在角色上方 = 背对，下方 = 正对；右侧则水平翻转贴图。
-        /// </summary>
-        private void UpdateFacing()
-        {
-            Vector2 mouseWorld;
-            if (_useTestAim)
-            {
-                mouseWorld = _testAimWorld;
-            }
-            else
-            {
-                if (_cam == null) _cam = Camera.main;
-                if (_cam == null) return;
-                mouseWorld = _cam.ScreenToWorldPoint(Input.mousePosition);
-            }
-
-            bool front = mouseWorld.y < transform.position.y;
-            bool lookRight = mouseWorld.x > transform.position.x;
-
-            if (front != _facingFront)
-            {
-                _facingFront = front;
-                _sr.sprite = front ? _frontSprite : _backSprite;
-            }
-            // 贴图默认朝左，因此朝右时翻转
-            _sr.flipX = lookRight;
-        }
-
-        /// <summary>Shift 触发闪避：有次数且不在闪避中才生效；次数用尽后开始 1 秒冷却。</summary>
         private void UpdateDodge()
         {
-            if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift))
+            if ((Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift)) && !_useTestInput)
             {
                 TryDodge();
             }
@@ -136,9 +117,14 @@ namespace Kitbash
             if (_dodging)
             {
                 _dodgeTimer -= Time.deltaTime;
+                float t = 1f - Mathf.Clamp01(_dodgeTimer / dodgeDuration);
+                // 翻滚：整张贴图绕 Z 轴转一圈
+                transform.rotation = Quaternion.Euler(0f, 0f, -360f * t);
+
                 if (_dodgeTimer <= 0f)
                 {
                     _dodging = false;
+                    transform.rotation = Quaternion.identity;
                     if (_charges <= 0) _rechargeTimer = dodgeRechargeDelay;
                 }
             }
@@ -149,30 +135,47 @@ namespace Kitbash
             }
         }
 
-        public void TryDodge()
+        private void TryDodge()
         {
             if (_dodging || _charges <= 0) return;
 
-            // 有输入就朝输入方向闪，否则朝当前朝向
-            Vector2 dir = _input.sqrMagnitude > 0.01f ? _input : new Vector2(_sr.flipX ? 1f : -1f, 0f);
+            Vector2 dir = _input.sqrMagnitude > 0.01f ? _input : Vector2.right;
             _dodgeDir = dir.normalized;
             _dodging = true;
             _dodgeTimer = dodgeDuration;
             _charges--;
+            transform.rotation = Quaternion.identity;
         }
 
-        /// <summary>自动化测试：注入移动方向（Vector2.zero 表示停下）。</summary>
+        private void UpdateAnimation()
+        {
+            if (_dodging) return;
+
+            if (_input.sqrMagnitude > 0.01f)
+            {
+                _animTime += Time.deltaTime * 10f;
+                int frame = Mathf.Abs(Mathf.FloorToInt(_animTime)) % 4;
+                _sr.sprite = _walkFrames[frame];
+            }
+            else
+            {
+                _animTime = 0f;
+                _sr.sprite = _idle;
+            }
+            _sr.flipX = false;
+        }
+
+        /// <summary>自动化测试：注入移动方向。</summary>
         public void SetTestInput(Vector2 direction)
         {
             _useTestInput = true;
             _testInput = direction;
         }
 
-        /// <summary>自动化测试：注入瞄准点，直接决定四向朝向。</summary>
-        public void SetTestAimWorld(Vector2 worldPoint)
+        /// <summary>自动化测试：触发一次翻滚。</summary>
+        public void TestDodge()
         {
-            _useTestAim = true;
-            _testAimWorld = worldPoint;
+            TryDodge();
         }
     }
 }
