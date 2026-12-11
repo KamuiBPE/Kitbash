@@ -37,5 +37,11 @@ namespace Kitbash.Combat
             if (amount <= 0 || IsDead) return;
             Current = Mathf.Min(Max, Current + amount);
         }
+
+        /// <summary>读档/复活时直接设置当前血量。</summary>
+        public void SetCurrent(int value)
+        {
+            Current = Mathf.Clamp(value, 0, Max);
+        }
     }
 }

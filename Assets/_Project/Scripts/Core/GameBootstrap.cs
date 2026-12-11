@@ -10,6 +10,7 @@ using Kitbash.Combat;
 using Kitbash.Loot;
 using Kitbash.World;
 using Kitbash.Enemies;
+using Kitbash.Save;
 
 namespace Kitbash
 {
@@ -18,6 +19,21 @@ namespace Kitbash
     {
         /// <summary>全局入口（掉落、宝箱、交互都需要它）。</summary>
         public static GameBootstrap Instance { get; private set; }
+
+        /// <summary>游戏阶段：主菜单 / 游玩 / 暂停 / 设置 / 角色面板。</summary>
+        public enum GamePhase
+        {
+            MainMenu,
+            Playing,
+            Paused,
+            Settings,
+            CharacterPanel
+        }
+
+        public GamePhase Phase { get; private set; } = GamePhase.MainMenu;
+
+        private MenuUI _menuUI;
+        private GamePhase _settingsReturn = GamePhase.Paused;
 
         /// <summary>当前金币。</summary>
         public int Gold { get; private set; }
@@ -78,13 +94,118 @@ namespace Kitbash
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
 
-            EnterLobby();
+            _menuUI = gameObject.AddComponent<MenuUI>();
+            _menuUI.Bind(this);
+
+            EnterMainMenu();
             TryStartAutoTest();
+
+            if (HasArg("-menutest"))
+            {
+                StartCoroutine(MenuScreenshot());
+            }
+            if (HasArg("-uitest"))
+            {
+                StartCoroutine(UiTest());
+            }
+            if (HasArg("-loadtest"))
+            {
+                StartCoroutine(LoadTest());
+            }
+        }
+
+        private System.Collections.IEnumerator LoadTest()
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            ContinueGame();
+            yield return new WaitForSecondsRealtime(0.8f);
+            ShotUi("05_loaded");
+            Debug.Log(string.Format("[LoadTest] phase={0} layer={1} gold={2} hp={3}/{4} pos={5}",
+                Phase, _layer, Gold, _playerHealth.Current, _playerHealth.Max, _player.transform.position));
+            yield return new WaitForSecondsRealtime(0.3f);
+            Application.Quit();
+        }
+
+        private System.Collections.IEnumerator UiTest()
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            StartNewGame();
+            yield return new WaitForSecondsRealtime(0.4f);
+
+            Pause();
+            yield return new WaitForSecondsRealtime(0.3f);
+            ShotUi("01_pause");
+            yield return null;
+
+            OpenSettings();
+            yield return new WaitForSecondsRealtime(0.3f);
+            ShotUi("02_settings");
+            yield return null;
+
+            CloseSettings();
+            Resume();
+            yield return new WaitForSecondsRealtime(0.2f);
+
+            ToggleCharacterPanel();
+            yield return new WaitForSecondsRealtime(0.3f);
+            ShotUi("03_character");
+            yield return null;
+            ToggleCharacterPanel();
+            yield return new WaitForSecondsRealtime(0.2f);
+
+            SaveGame();
+            yield return new WaitForSecondsRealtime(0.3f);
+            ShotUi("04_saved");
+            yield return null;
+
+            yield return new WaitForSecondsRealtime(0.3f);
+            Application.Quit();
+        }
+
+        private static void ShotUi(string tag)
+        {
+            string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "Screenshots"));
+            System.IO.Directory.CreateDirectory(dir);
+            string file = System.IO.Path.Combine(dir, "ui_" + tag + ".png");
+            ScreenCapture.CaptureScreenshot(file);
+            Debug.Log("[UiTest] shot -> " + file);
+        }
+
+        private static bool HasArg(string name)
+        {
+            string[] args = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == name) return true;
+            }
+            return false;
+        }
+
+        private System.Collections.IEnumerator MenuScreenshot()
+        {
+            yield return new WaitForSecondsRealtime(1.0f);
+            string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "Screenshots"));
+            System.IO.Directory.CreateDirectory(dir);
+            string file = System.IO.Path.Combine(dir, "00_mainmenu.png");
+            ScreenCapture.CaptureScreenshot(file);
+            Debug.Log("[MenuTest] shot -> " + file);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Application.Quit();
         }
 
         private void Update()
         {
             if (_player == null) return;
+
+            // 菜单类阶段不响应游戏输入
+            if (Phase != GamePhase.Playing)
+            {
+                if (Phase == GamePhase.Paused && Input.GetKeyDown(KeyCode.Escape)) Resume();
+                else if (Phase == GamePhase.Settings && Input.GetKeyDown(KeyCode.Escape)) CloseSettings();
+                else if (Phase == GamePhase.CharacterPanel &&
+                         (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.C))) ToggleCharacterPanel();
+                return;
+            }
 
             // 死亡：短暂停顿后回初始房复活
             if (_dying)
@@ -97,6 +218,13 @@ namespace Kitbash
             // 购买对话框 / 胜利弹窗打开时暂停
             if (_shopDialog != null && _shopDialog.IsOpen) return;
             if (_victoryDialog != null && _victoryDialog.IsOpen) return;
+
+            // Esc 暂停 / C 角色面板（背包打开时交给背包处理）
+            if (_inventoryUI == null || !_inventoryUI.IsOpen)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) { Pause(); return; }
+                if (Input.GetKeyDown(KeyCode.C)) { ToggleCharacterPanel(); return; }
+            }
 
             // 商人房内允许出售
             UpdateSellState();
@@ -765,6 +893,289 @@ namespace Kitbash
             LoadLayer();
         }
 
+        // ---------------- 菜单 / 存档 / 暂停 ----------------
+
+        /// <summary>进入主菜单：暂停世界、隐藏 HUD、回到大厅。</summary>
+        private void EnterMainMenu()
+        {
+            Phase = GamePhase.MainMenu;
+            Time.timeScale = 0f;
+            if (_hud != null) _hud.Visible = false;
+            if (_minimap != null) _minimap.Visible = false;
+            if (_player != null) _player.enabled = false;
+            if (_combat != null) _combat.enabled = false;
+
+            if (_levelRoot != null)
+            {
+                Destroy(_levelRoot.gameObject);
+                _levelRoot = null;
+                _portal = null;
+            }
+            EnterLobby();
+        }
+
+        public bool HasSave => SaveSystem.Exists();
+
+        /// <summary>开始新游戏：清空金币与背包，拿初始骑士剑，回到大厅。</summary>
+        public void StartNewGame()
+        {
+            Gold = 0;
+            _seed = useFixedSeed ? fixedSeed : System.Environment.TickCount;
+            _lootRng = new System.Random(_seed);
+            _layer = 1;
+            _merchantSeen = false;
+            _chestSeen = false;
+
+            for (int i = 0; i < InventoryModel.BagSize; i++)
+            {
+                _inventory.PartsBag[i] = null;
+                _inventory.GemsBag[i] = -1;
+            }
+
+            SelectWeapon(WeaponType.KnightSword);
+
+            Phase = GamePhase.Playing;
+            Time.timeScale = 1f;
+            if (_player != null) _player.enabled = true;
+            if (_combat != null) _combat.enabled = true;
+            if (_hud != null) _hud.Visible = true;
+
+            EnterLobby();
+            _hud.SetLobby(true);
+        }
+
+        /// <summary>继续游戏：读取存档并恢复武器/背包/金币/层数/位置。</summary>
+        public void ContinueGame()
+        {
+            var save = SaveSystem.Load();
+            if (save == null)
+            {
+                StartNewGame();
+                return;
+            }
+
+            ApplySave(save);
+
+            Phase = GamePhase.Playing;
+            Time.timeScale = 1f;
+            if (_player != null) _player.enabled = true;
+            if (_combat != null) _combat.enabled = true;
+            if (_hud != null) _hud.Visible = true;
+            if (_minimap != null) _minimap.Visible = true;
+            _hud.SetLobby(false);
+        }
+
+        private void ApplySave(RunSave save)
+        {
+            _seed = save.seed;
+            _layer = Mathf.Clamp(save.layer, 1, 3);
+            _merchantSeen = save.merchantSeen;
+            _chestSeen = save.chestSeen;
+            Gold = save.gold;
+            _lootRng = new System.Random(_seed + _layer * 97);
+
+            // 武器四部位
+            var weapon = new WeaponRuntime();
+            for (int i = 0; i < 4; i++)
+            {
+                weapon.Parts[i] = FromPartSave(save.weapon[i]);
+            }
+            weapon.Recalculate();
+            _weapon = weapon;
+            _weaponView.SetWeapon(_weapon);
+            _inventory.ReplaceWeapon(_weapon);
+
+            // 背包
+            for (int i = 0; i < InventoryModel.BagSize; i++)
+            {
+                _inventory.PartsBag[i] = null;
+                _inventory.GemsBag[i] = -1;
+            }
+            for (int i = 0; i < save.partsBag.Count; i++)
+            {
+                int index = save.partsBagIndex[i];
+                if (index < 0 || index >= InventoryModel.BagSize) continue;
+                _inventory.PartsBag[index] = FromPartSave(save.partsBag[i]);
+            }
+            for (int i = 0; i < save.gemsBag.Count; i++)
+            {
+                int index = save.gemsBagIndex[i];
+                if (index < 0 || index >= InventoryModel.BagSize) continue;
+                _inventory.GemsBag[index] = save.gemsBag[i];
+            }
+
+            if (save.inLobby)
+            {
+                _inLobby = true;
+                if (_lobbyRoot != null) _lobbyRoot.gameObject.SetActive(true);
+                _hud.SetLobby(true);
+                if (_minimap != null) _minimap.Visible = false;
+                _combat.SetWeapon(_weapon);
+                _combat.SetLayer(_layer);
+                _combat.RestoreState(save.tech, save.healCharges, save.healEnergy);
+                _playerHealth.Configure(save.maxHp, true);
+                _playerHealth.SetCurrent(save.hp);
+                _player.transform.position = new Vector3(save.px, save.py, 0f);
+                _hud.SetGold(Gold);
+                return;
+            }
+
+            _inLobby = false;
+            if (_lobbyRoot != null) _lobbyRoot.gameObject.SetActive(false);
+
+            LoadLayer();
+            _combat.SetWeapon(_weapon);
+            _combat.SetLayer(_layer);
+            _combat.RestoreState(save.tech, save.healCharges, save.healEnergy);
+            _playerHealth.Configure(save.maxHp, true);
+            _playerHealth.SetCurrent(save.hp);
+            _player.transform.position = new Vector3(save.px, save.py, 0f);
+            _hud.SetGold(Gold);
+        }
+
+        /// <summary>手动保存（暂停菜单的“保存”）。</summary>
+        public void SaveGame()
+        {
+            var save = BuildSave();
+            SaveSystem.Save(save);
+            if (_menuUI != null) _menuUI.Toast("已保存");
+        }
+
+        private RunSave BuildSave()
+        {
+            var save = new RunSave
+            {
+                seed = _seed,
+                layer = _layer,
+                gold = Gold,
+                merchantSeen = _merchantSeen,
+                chestSeen = _chestSeen,
+                tech = _combat.Tech,
+                healCharges = _combat.HealCharges,
+                healEnergy = _combat.HealEnergy,
+                hp = _playerHealth.Current,
+                maxHp = _playerHealth.Max,
+                px = _player.transform.position.x,
+                py = _player.transform.position.y,
+                inLobby = _inLobby
+            };
+
+            for (int i = 0; i < 4; i++) save.weapon[i] = ToPartSave(_weapon.Parts[i]);
+
+            var partIndices = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < InventoryModel.BagSize; i++)
+            {
+                if (_inventory.PartsBag[i] == null) continue;
+                save.partsBag.Add(ToPartSave(_inventory.PartsBag[i]));
+                partIndices.Add(i);
+            }
+            save.partsBagIndex = partIndices.ToArray();
+
+            var gemIndices = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < InventoryModel.BagSize; i++)
+            {
+                if (_inventory.GemsBag[i] < 0) continue;
+                save.gemsBag.Add(_inventory.GemsBag[i]);
+                gemIndices.Add(i);
+            }
+            save.gemsBagIndex = gemIndices.ToArray();
+            return save;
+        }
+
+        private static PartSave ToPartSave(PartInstance part)
+        {
+            var data = new PartSave
+            {
+                weapon = (int)part.Weapon,
+                slot = (int)part.Slot,
+                stat = part.StatValue,
+                sockets = part.SocketCount,
+                gems = new int[4]
+            };
+            for (int i = 0; i < 4; i++) data.gems[i] = part.GemSlots[i];
+            return data;
+        }
+
+        private static PartInstance FromPartSave(PartSave data)
+        {
+            var part = new PartInstance
+            {
+                Weapon = (WeaponType)data.weapon,
+                Slot = (PartSlot)data.slot,
+                StatValue = data.stat,
+                SocketCount = data.sockets,
+                GemSlots = new int[4]
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                part.GemSlots[i] = data.gems != null && i < data.gems.Length ? data.gems[i] : -1;
+            }
+            return part;
+        }
+
+        public void Pause()
+        {
+            if (Phase != GamePhase.Playing) return;
+            Phase = GamePhase.Paused;
+            Time.timeScale = 0f;
+            if (_hud != null) _hud.Visible = false;
+        }
+
+        public void Resume()
+        {
+            if (Phase != GamePhase.Paused) return;
+            Phase = GamePhase.Playing;
+            Time.timeScale = 1f;
+            if (_hud != null) _hud.Visible = true;
+        }
+
+        public void OpenSettings()
+        {
+            _settingsReturn = Phase;
+            Phase = GamePhase.Settings;
+            Time.timeScale = 0f;
+            if (_hud != null) _hud.Visible = false;
+        }
+
+        public void CloseSettings()
+        {
+            Phase = _settingsReturn;
+            Time.timeScale = Phase == GamePhase.Playing ? 1f : 0f;
+            if (_hud != null) _hud.Visible = Phase == GamePhase.Playing;
+        }
+
+        public void ToggleCharacterPanel()
+        {
+            if (Phase == GamePhase.CharacterPanel)
+            {
+                Phase = GamePhase.Playing;
+                Time.timeScale = 1f;
+                if (_hud != null) _hud.Visible = true;
+            }
+            else if (Phase == GamePhase.Playing)
+            {
+                Phase = GamePhase.CharacterPanel;
+                Time.timeScale = 0f;
+                if (_hud != null) _hud.Visible = false;
+            }
+        }
+
+        /// <summary>返回主菜单：按策划案回退到上次手动保存的进度。</summary>
+        public void ReturnToMainMenu()
+        {
+            EnterMainMenu();
+            _hud.SetLobby(true);
+        }
+
+        public void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
         // ---------------- 构建 ----------------
 
         private void BuildCameraAndLight()
@@ -858,6 +1269,8 @@ namespace Kitbash
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] != "-autotest") continue;
+
+                StartNewGame();
                 var tester = gameObject.AddComponent<AutoTestRunner>();
                 tester.Bind(_player, this, _minimap);
                 Debug.Log("[Kitbash] autotest mode enabled");
@@ -866,3 +1279,4 @@ namespace Kitbash
         }
     }
 }
+

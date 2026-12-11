@@ -82,7 +82,7 @@ namespace Kitbash.UI
 
         private static GUIStyle Style(int size)
         {
-            var style = new GUIStyle(GUI.skin.label) { fontSize = size };
+            var style = new GUIStyle(GUI.skin.label) { fontSize = size }; if (UIFont.Get() != null) style.font = UIFont.Get(); if (UIFont.Get() != null) style.font = UIFont.Get();
             style.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
             return style;
         }
@@ -104,3 +104,4 @@ namespace Kitbash.UI
         }
     }
 }
+

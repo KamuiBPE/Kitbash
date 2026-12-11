@@ -79,6 +79,14 @@ namespace Kitbash.Combat
             Tech = MaxTech;
         }
 
+        /// <summary>读档恢复技力/回血状态。</summary>
+        public void RestoreState(int tech, int healCharges, int healEnergy)
+        {
+            Tech = Mathf.Clamp(tech, 0, MaxTech);
+            HealCharges = Mathf.Max(0, healCharges);
+            HealEnergy = Mathf.Clamp(healEnergy, 0, 10);
+        }
+
         private void Update()
         {
             if (Health == null || Health.IsDead) return;
