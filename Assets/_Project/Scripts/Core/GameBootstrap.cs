@@ -668,6 +668,16 @@ namespace Kitbash
             if (_player != null) _player.enabled = false;
             if (_combat != null) _combat.enabled = false;
             if (_hud != null) _hud.SetDying(true);
+            if (_levelRoot != null)
+            {
+                Destroy(_levelRoot.gameObject);
+                _levelRoot = null;
+                _portal = null;
+            }
+            foreach (var bomb in Object.FindObjectsOfType<BombWarning>()) Destroy(bomb.gameObject);
+            foreach (var arrow in Object.FindObjectsOfType<ArrowProjectile>()) Destroy(arrow.gameObject);
+            foreach (var enemy in Object.FindObjectsOfType<EnemyBrain>()) if (enemy != null) enemy.gameObject.SetActive(false);
+
             Debug.Log("[Combat] player died");
         }
 
@@ -728,10 +738,16 @@ namespace Kitbash
             int gold = LootService.RollGold(layer, _lootRng, alchemy);
             SpawnGoldCoins(position, gold);
 
-            var parts = LootService.RollParts(layer, LootService.RollPartCount(_lootRng), _lootRng);
+            int partCount = LootService.RollPartCount(_lootRng);
+            if (_lootRng.NextDouble() > 0.5) partCount = 0;
+            partCount /= 2;
+            var parts = LootService.RollParts(layer, partCount, _lootRng);
             SpawnPartDrops(position, parts);
 
-            var gems = LootService.RollGems(LootService.RollGemCount(_lootRng), _lootRng);
+            int gemCount = LootService.RollGemCount(_lootRng);
+            if (_lootRng.NextDouble() > 0.5) gemCount = 0;
+            gemCount /= 2;
+            var gems = LootService.RollGems(gemCount, _lootRng);
             SpawnGemDrops(position, gems);
 
             Debug.Log(string.Format("[Loot] kill drop gold={0} parts={1} gems={2}", gold, parts.Count, gems.Count));
@@ -877,7 +893,7 @@ namespace Kitbash
             _player.transform.position = _graph.Get(_graph.SpawnId).Center;
 
             _combat.SetLayer(_layer);
-            SpawnTrainingDummies(_graph.Get(_graph.SpawnId));
+            if (HasArg("-autotest")) SpawnTrainingDummies(_graph.Get(_graph.SpawnId));
 
             _minimap.SetGraph(_graph);
             _hud.SetInfo(_layer, _seed, _graph);
@@ -1220,7 +1236,7 @@ namespace Kitbash
             cam.orthographic = true;
             cam.orthographicSize = 360f / 2f / PixelArt.PPU;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color32(10, 10, 14, 255);
+            cam.backgroundColor = new Color32(24, 26, 34, 255);
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 100f;
             camGo.transform.position = new Vector3(0f, 0f, -10f);
@@ -1242,7 +1258,7 @@ namespace Kitbash
             var light = lightGo.AddComponent<Light2D>();
             light.lightType = Light2D.LightType.Global;
             light.color = Color.white;
-            light.intensity = 1f;
+            light.intensity = 1.15f;
         }
 
         private void BuildPlayer()
@@ -1292,6 +1308,7 @@ namespace Kitbash
 
             _weaponView = go.AddComponent<WeaponView>();
             _weaponView.Build();
+            if (_combat != null) _combat.View = _weaponView;
 
             SelectWeapon(WeaponType.KnightSword);
         }
@@ -1312,5 +1329,8 @@ namespace Kitbash
         }
     }
 }
+
+
+
 
 

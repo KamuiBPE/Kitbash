@@ -13,6 +13,10 @@ namespace Kitbash
         // 全局像素密度：1 个世界单位 = 32 像素
         public const float PPU = 32f;
 
+        // 生成图缓存：避免每帧创建新贴图导致宝石/锁图标被 GC 丢失
+        private static readonly System.Collections.Generic.Dictionary<int, Sprite> GemCache = new System.Collections.Generic.Dictionary<int, Sprite>();
+        private static readonly System.Collections.Generic.Dictionary<int, Sprite> LockCache = new System.Collections.Generic.Dictionary<int, Sprite>();
+
         /// <summary>用绘制委托生成一张 Sprite（pivot 为 0~1 的归一化坐标）。</summary>
         public static Sprite MakeSprite(int width, int height, System.Func<int, int, Color32> painter, Vector2 pivot)
         {
@@ -38,9 +42,9 @@ namespace Kitbash
         /// <summary>32×32 地板砖：深蓝灰底 + 1px 格线，方便观察相机滚动时是否出现像素抖动。</summary>
         public static Sprite FloorTile()
         {
-            Color32 baseColor = new Color32(0x23, 0x27, 0x31, 0xFF);
-            Color32 lineColor = new Color32(0x2D, 0x33, 0x3F, 0xFF);
-            Color32 speckColor = new Color32(0x28, 0x2D, 0x38, 0xFF);
+            Color32 baseColor = new Color32(0x32, 0x38, 0x46, 0xFF);
+            Color32 lineColor = new Color32(0x3E, 0x46, 0x56, 0xFF);
+            Color32 speckColor = new Color32(0x38, 0x3F, 0x4E, 0xFF);
             return MakeSprite(32, 32, (x, y) =>
             {
                 if (x == 0 || y == 0) return lineColor;
@@ -112,9 +116,9 @@ namespace Kitbash
         /// <summary>32×32 墙体砖：深灰石墙 + 顶部高光，和地板区分开。</summary>
         public static Sprite WallTile()
         {
-            Color32 body = new Color32(0x3A, 0x3F, 0x4B, 0xFF);
-            Color32 top = new Color32(0x4A, 0x50, 0x60, 0xFF);
-            Color32 mortar = new Color32(0x2B, 0x2F, 0x38, 0xFF);
+            Color32 body = new Color32(0x4E, 0x55, 0x64, 0xFF);
+            Color32 top = new Color32(0x60, 0x68, 0x78, 0xFF);
+            Color32 mortar = new Color32(0x3A, 0x3F, 0x4C, 0xFF);
             return MakeSprite(32, 32, (x, y) =>
             {
                 if (y >= 30) return top;
@@ -195,6 +199,7 @@ namespace Kitbash
         /// <summary>16×16 宝石图标（策划案 5.8 的外观：菱形/八边形/正方形/六边形/三角形）。</summary>
         public static Sprite GemSprite(Weapons.GemType type)
         {
+            if (GemCache.TryGetValue((int)type, out Sprite cachedGem)) return cachedGem;
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 fill;
             Color32 edge;
@@ -210,7 +215,7 @@ namespace Kitbash
                 default: fill = new Color32(0x6A, 0xC8, 0xE8, 0xFF); edge = new Color32(0x33, 0x84, 0x9E, 0xFF); break;
             }
 
-            return MakeSprite(16, 16, (x, y) =>
+            Sprite sprite = MakeSprite(16, 16, (x, y) =>
             {
                 int dx = Mathf.Abs(x - 7);
                 int dy = Mathf.Abs(y - 7);
@@ -228,21 +233,26 @@ namespace Kitbash
                 if (dx + dy >= 8 || dx == 5 || dy == 6) return edge;
                 return fill;
             }, new Vector2(0.5f, 0.5f));
+            GemCache[(int)type] = sprite;
+            return sprite;
         }
 
         /// <summary>12×12 锁图标，用于未解锁的宝石槽。</summary>
         public static Sprite LockSprite()
         {
+            if (LockCache.TryGetValue(0, out Sprite cachedLock)) return cachedLock;
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 body = new Color32(0x9A, 0x9A, 0x9A, 0xFF);
             Color32 dark = new Color32(0x5A, 0x5A, 0x5A, 0xFF);
-            return MakeSprite(12, 12, (x, y) =>
+            Sprite lockSprite = MakeSprite(12, 12, (x, y) =>
             {
                 if (y >= 7 && y <= 9 && (x == 3 || x == 8)) return body;   // 锁梁
                 if (y == 10 && x >= 3 && x <= 8) return body;
                 if (y >= 1 && y <= 6 && x >= 2 && x <= 9) return y <= 2 ? dark : body;
                 return clear;
             }, new Vector2(0.5f, 0.5f));
+            LockCache[0] = lockSprite;
+            return lockSprite;
         }
         /// <summary>8×8 白色横条，用作剑气/裂痕的拉伸贴图。</summary>
         public static Sprite LineSprite()
@@ -502,3 +512,5 @@ namespace Kitbash
         }
     }
 }
+
+

@@ -154,7 +154,7 @@ namespace Kitbash.Enemies
             Face(direction.x);
 
             if (Renderer != null) Renderer.color = new Color(1f, 0.4f, 0.4f);
-            CombatVisuals.Crack(transform.position, direction, 4f, new Color(1f, 0.3f, 0.3f, 0.7f));
+            CombatVisuals.Telegraph(transform.position, direction, 4f, 1.4f, 0.5f, new Color(1f, 0.25f, 0.25f, 1f));
             yield return new WaitForSeconds(0.5f);
             if (Renderer != null) Renderer.color = Color.white;
             if (Health.IsDead) yield break;
@@ -202,7 +202,7 @@ namespace Kitbash.Enemies
             }
 
             _throwTimer -= Time.deltaTime;
-            if (_throwTimer <= 0f)
+            if (_throwTimer <= 0f && distance <= 7f)
             {
                 _throwTimer = 2.8f;
                 BombWarning.Spawn(Player.position, 2f, 1.6f, AttackDamage, PlayerCombat);
@@ -237,7 +237,7 @@ namespace Kitbash.Enemies
             Vector2 direction = ((Vector2)Player.position - (Vector2)transform.position).normalized;
             Face(direction.x);
 
-            CombatVisuals.Crack(transform.position, direction, 6f, new Color(1f, 0.3f, 0.3f, 0.6f));
+            CombatVisuals.Telegraph(transform.position, direction, 6f, 1.2f, 0.5f, new Color(1f, 0.25f, 0.25f, 1f));
             yield return new WaitForSeconds(0.5f);
             if (Health.IsDead) yield break;
 
@@ -251,3 +251,5 @@ namespace Kitbash.Enemies
         bool BlocksFrom(Vector2 attackerPosition);
     }
 }
+
+

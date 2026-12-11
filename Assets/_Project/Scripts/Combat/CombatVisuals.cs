@@ -42,6 +42,37 @@ namespace Kitbash.Combat
             FadeAndDestroy(go, sr, 0.35f);
         }
 
+        /// <summary>攻击预警：两条红线 + 中间红色滤镜，持续 duration 后自行销毁。</summary>
+        public static void Telegraph(Vector2 origin, Vector2 direction, float length, float width, float duration, Color color)
+        {
+            var go = new GameObject("Telegraph");
+            go.transform.position = origin + direction.normalized * (length * 0.5f);
+            go.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
+
+            var fill = new GameObject("Fill");
+            fill.transform.SetParent(go.transform, false);
+            fill.transform.localScale = new Vector3(length, width * 0.85f, 1f);
+            var fillSr = fill.AddComponent<SpriteRenderer>();
+            fillSr.sprite = PixelArt.LineSprite();
+            fillSr.color = new Color(color.r, color.g, color.b, 0.25f);
+            fillSr.sortingOrder = 1;
+
+            for (int i = -1; i <= 1; i += 2)
+            {
+                var edge = new GameObject("Edge" + i);
+                edge.transform.SetParent(go.transform, false);
+                edge.transform.localPosition = new Vector3(0f, i * width * 0.5f, 0f);
+                edge.transform.localScale = new Vector3(length, 0.12f, 1f);
+                var edgeSr = edge.AddComponent<SpriteRenderer>();
+                edgeSr.sprite = PixelArt.LineSprite();
+                edgeSr.color = new Color(color.r, color.g, color.b, 0.9f);
+                edgeSr.sortingOrder = 1;
+            }
+
+            var runner = go.AddComponent<TelegraphRunner>();
+            runner.Init(fillSr, duration);
+        }
+
         /// <summary>地面裂痕：细长条，3 秒后消失。</summary>
         public static void Crack(Vector2 origin, Vector2 direction, float length, Color color)
         {
@@ -111,6 +142,33 @@ namespace Kitbash.Combat
             }, new Vector2(0.5f, 0.5f));
         }
 
+        /// <summary>预警条：红色逐渐变亮，到时销毁。</summary>
+        private class TelegraphRunner : MonoBehaviour
+        {
+            private SpriteRenderer _fill;
+            private float _duration;
+            private float _elapsed;
+
+            public void Init(SpriteRenderer fill, float duration)
+            {
+                _fill = fill;
+                _duration = duration;
+            }
+
+            private void Update()
+            {
+                _elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(_elapsed / _duration);
+                if (_fill != null)
+                {
+                    var c = _fill.color;
+                    c.a = Mathf.Lerp(0.15f, 0.6f, t);
+                    _fill.color = c;
+                }
+                if (t >= 1f) Destroy(gameObject);
+            }
+        }
+
         /// <summary>淡出并销毁。</summary>
         private class FadeRunner : MonoBehaviour
         {
@@ -160,3 +218,4 @@ namespace Kitbash.Combat
         }
     }
 }
+

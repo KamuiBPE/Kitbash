@@ -15,6 +15,7 @@ namespace Kitbash.Combat
         public PlayerController Controller;
         public Health Health;
         public WeaponRuntime Weapon;
+        public WeaponView View;
 
         public int Tech { get; private set; }
         public int MaxTech { get; private set; } = 20;
@@ -91,6 +92,7 @@ namespace Kitbash.Combat
         {
             if (Health == null || Health.IsDead) return;
             if (Time.timeScale == 0f) return; // 背包/暂停时不响应
+            if (View != null) View.SetAim(AimDir());
 
             if (Input.GetMouseButtonDown(0) && !_busy)
             {
@@ -139,6 +141,11 @@ namespace Kitbash.Combat
             {
                 yield return new WaitForSeconds(p.Windup / SpeedMul);
                 Vector2 dir = AimDir();
+                if (View != null)
+                {
+                    if (CurrentWeaponType() == WeaponType.Spear) View.PlayThrust(dir, 0.9f, 0.15f);
+                    else View.PlaySwing(p.NormalArc * (i % 2 == 0 ? 1f : -1f), 0.16f);
+                }
                 HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
                 CombatVisuals.Slash(transform.position, dir, p.NormalArc, p.NormalRadius, new Color(1f, 1f, 1f, 0.75f));
                 yield return new WaitForSeconds(p.Interval / SpeedMul);
@@ -151,6 +158,7 @@ namespace Kitbash.Combat
         {
             Profile p = GetProfile();
             Vector2 dir = AimDir();
+            if (View != null) View.PlaySwing(p.HeavyArc, 0.2f);
             HitSector(dir, p.HeavyRadius, p.HeavyArc, 1.5f, true);
             CombatVisuals.Slash(transform.position, dir, p.HeavyArc, p.HeavyRadius, new Color(1f, 0.9f, 0.5f, 0.9f));
         }
@@ -163,6 +171,7 @@ namespace Kitbash.Combat
                 case WeaponType.KnightSword:
                     // 剑气：150% 起，蓄满 250%，可穿过路径上的敌人
                     float mult = 1.5f + ratio;
+                    if (View != null) View.PlayThrust(dir, 0.6f, 0.15f);
                     HitLine(transform.position, dir, 14f, 1.4f, mult, true);
                     CombatVisuals.Wave(transform.position, dir, 14f, new Color(0.7f, 0.9f, 1f, 0.9f));
                     break;
@@ -182,6 +191,7 @@ namespace Kitbash.Combat
             for (int i = 0; i < 4; i++)
             {
                 Vector2 dir = AimDir();
+                if (View != null) View.PlayThrust(dir, 1f, 0.15f);
                 HitSector(dir, 3.2f, 90f, 0.6f, true);
                 CombatVisuals.Slash(transform.position, dir, 90f, 3.2f, new Color(0.8f, 0.95f, 1f, 0.8f));
                 yield return new WaitForSeconds(0.6f / Mathf.Max(0.5f, SpeedMul));
@@ -191,6 +201,7 @@ namespace Kitbash.Combat
         private void AxeSlam()
         {
             Vector2 dir = AimDir();
+            if (View != null) View.PlaySwing(180f, 0.25f);
             HitLine(transform.position, dir, 3.2f, 1.8f, 2.0f, true);
             HitLine(transform.position, dir, 7f, 1.2f, 2.0f, true);
             CombatVisuals.Crack(transform.position, dir, 7f, new Color(1f, 0.6f, 0.3f, 1f));
@@ -466,5 +477,6 @@ namespace Kitbash.Combat
         public void TestSkillE() => CastE();
     }
 }
+
 
 

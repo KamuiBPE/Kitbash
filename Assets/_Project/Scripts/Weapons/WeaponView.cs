@@ -1,28 +1,42 @@
 // WeaponView.cs
-// 作用：把四个部件的 16x 贴图从上到下紧密拼成一把手持武器；换部件时刷新外观。
-// 技巧：四个子 SpriteRenderer 间距 0.5 单位（16px / PPU32），与策划案“首中后末从上到下贴合”一致。
+// 作用：四段武器的装配与攻击反馈——以“末”部件中心为旋转圆心，整把武器跟随鼠标；挥砍时扫过扇形，突刺时前后位移。
+// 技巧：WeaponView 本身是旋转轴（放在角色手部），末部件放在局部原点，其余部件沿 +Y 依次排开；
+//       挥砍用角度插值，突刺用正弦位移，动画结束后回到“指向鼠标”的静止姿态。
 using UnityEngine;
 
 namespace Kitbash.Weapons
 {
-    /// <summary>初始房与局内共用的武器外观。</summary>
+    /// <summary>手持武器表现。</summary>
     public class WeaponView : MonoBehaviour
     {
         private readonly SpriteRenderer[] _parts = new SpriteRenderer[4];
+        private readonly float[] _offsets = { 1.5f, 1.0f, 0.5f, 0f }; // 首/中/后/末，末在原点
         private WeaponRuntime _weapon;
 
-        /// <summary>生成四个贴图层；每个 16×16 像素 = 0.5 单位。</summary>
+        private Vector2 _aim = Vector2.up;
+        private float _swingTime = -1f;
+        private float _swingDuration = 0.16f;
+        private float _swingStartAngle;
+        private float _swingArc;
+
+        private bool _thrusting;
+        private float _thrustTime;
+        private float _thrustDuration;
+        private float _thrustDistance;
+        private Vector2 _thrustDir;
+        private Vector3 _basePosition;
+
         public void Build()
         {
-            float[] ys = { 0.75f, 0.25f, -0.25f, -0.75f };
+            _basePosition = transform.localPosition;
             for (int i = 0; i < 4; i++)
             {
                 var go = new GameObject("Part_" + (PartSlot)i);
                 go.transform.SetParent(transform, false);
-                go.transform.localPosition = new Vector3(0f, ys[i], 0f);
+                go.transform.localPosition = new Vector3(0f, _offsets[i], 0f);
 
                 var sr = go.AddComponent<SpriteRenderer>();
-                sr.sortingOrder = 11; // 盖在角色上方
+                sr.sortingOrder = 11;
                 _parts[i] = sr;
             }
         }
@@ -33,18 +47,76 @@ namespace Kitbash.Weapons
             Refresh();
         }
 
-        /// <summary>按当前四部位与类型刷新贴图；武器四个部分必须齐全。</summary>
         public void Refresh()
         {
             if (_weapon == null) return;
-
             for (int i = 0; i < 4; i++)
             {
                 var part = _weapon.Parts[i];
-                _parts[i].sprite = part == null
-                    ? null
-                    : WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16);
+                _parts[i].sprite = part == null ? null : WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16);
             }
+        }
+
+        /// <summary>每帧由 PlayerCombat 传入鼠标方向。</summary>
+        public void SetAim(Vector2 direction)
+        {
+            if (direction.sqrMagnitude > 0.0001f) _aim = direction.normalized;
+        }
+
+        /// <summary>挥砍：从当前朝向扫过 arcDeg 度。</summary>
+        public void PlaySwing(float arcDeg, float duration)
+        {
+            if (_thrusting) return;
+            _swingStartAngle = AngleOf(_aim) - 90f;
+            _swingArc = arcDeg;
+            _swingDuration = Mathf.Max(0.05f, duration);
+            _swingTime = 0f;
+        }
+
+        /// <summary>突刺：沿方向前后位移。</summary>
+        public void PlayThrust(Vector2 direction, float distance, float duration)
+        {
+            _thrusting = true;
+            _thrustTime = 0f;
+            _thrustDuration = Mathf.Max(0.05f, duration);
+            _thrustDistance = distance;
+            _thrustDir = direction.sqrMagnitude > 0.0001f ? direction.normalized : _aim;
+        }
+
+        private void Update()
+        {
+            if (_thrusting)
+            {
+                _thrustTime += Time.deltaTime / _thrustDuration;
+                float k = Mathf.Sin(Mathf.Clamp01(_thrustTime) * Mathf.PI);
+                transform.localPosition = _basePosition + (Vector3)(_thrustDir * (_thrustDistance * k));
+                if (_thrustTime >= 1f)
+                {
+                    _thrusting = false;
+                    transform.localPosition = _basePosition;
+                }
+                return;
+            }
+
+            float angle;
+            if (_swingTime >= 0f)
+            {
+                _swingTime += Time.deltaTime / _swingDuration;
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_swingTime));
+                angle = _swingStartAngle + _swingArc * t;
+                if (_swingTime >= 1f) _swingTime = -1f;
+            }
+            else
+            {
+                angle = AngleOf(_aim) - 90f;
+            }
+
+            transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+        }
+
+        private static float AngleOf(Vector2 direction)
+        {
+            return Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
         }
     }
 }

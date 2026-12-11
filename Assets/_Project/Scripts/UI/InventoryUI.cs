@@ -79,12 +79,12 @@ namespace Kitbash.UI
 
         private void DrawTitle()
         {
-            GUI.Label(Rect(120, 40, 1000, 74), "背包（B / Esc 关闭）", _title);
+            GUI.Label(Rect(120, 24, 1100, 90), "背包（B / Esc 关闭）", _title);
         }
 
         private void DrawPartsBag()
         {
-            GUI.Label(Rect(120, 110, 500, 58), "部件背包 5 x 10", _label);
+            GUI.Label(Rect(120, 128, 500, 60), "部件背包 5 x 10", _label);
 
             const float cell = 58f;
             const float gap = 4f;
@@ -106,7 +106,7 @@ namespace Kitbash.UI
 
         private void DrawGemsBag()
         {
-            GUI.Label(Rect(1420, 110, 500, 58), "宝石背包 5 x 10", _label);
+            GUI.Label(Rect(1420, 128, 500, 60), "宝石背包 5 x 10", _label);
 
             const float cell = 56f;
             const float gap = 4f;
@@ -128,7 +128,7 @@ namespace Kitbash.UI
 
         private void DrawEquipment()
         {
-            GUI.Label(Rect(700, 110, 700, 58), "装备（首 / 中 / 后 / 末）", _label);
+            GUI.Label(Rect(700, 128, 700, 60), "装备（首 / 中 / 后 / 末）", _label);
 
             const float slot = 96f;
             for (int i = 0; i < 4; i++)
@@ -392,6 +392,18 @@ namespace Kitbash.UI
                 GUI.Label(box, text, _small);
                 return;
             }
+            if (TryHitEquip(m, out PartSlot hoverSlot))
+            {
+                var equipped = Model.Weapon.Get(hoverSlot);
+                if (equipped != null)
+                {
+                    var box = new Rect(m.x + 16, m.y + 16, 520 * _scale, 38 * _scale);
+                    Fill(box, new Color(0.05f, 0.05f, 0.07f, 0.95f));
+                    GUI.Label(box, PartText(equipped), _small);
+                    return;
+                }
+            }
+
             if (TryHitSocket(m, out PartSlot slot, out int socketIndex))
             {
                 var part = Model.Weapon.Get(slot);
@@ -461,7 +473,7 @@ namespace Kitbash.UI
             _label.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
             _small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24 * _scale) };
             _small.normal.textColor = new Color(0.8f, 0.83f, 0.9f);
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(48 * _scale), fontStyle = FontStyle.Bold };
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(72 * _scale), fontStyle = FontStyle.Bold };
             _title.normal.textColor = new Color(0.95f, 0.92f, 0.8f);
 
             var font = UIFont.Get();
@@ -529,6 +541,9 @@ namespace Kitbash.UI
         }
     }
 }
+
+
+
 
 
 

@@ -40,7 +40,8 @@ namespace Kitbash.Loot
             int index = layer < 1 ? 0 : (layer > 3 ? 2 : layer - 1);
             int min = GoldRanges[index][0];
             int max = GoldRanges[index][1];
-            return rng.Next(min, max + 1) + alchemyBonus;
+            int total = rng.Next(min, max + 1) + alchemyBonus;
+            return System.Math.Max(1, total / 3);
         }
 
         /// <summary>金币贴图数量 2~5（与实际金币数量无关，5.3）。</summary>
@@ -91,3 +92,4 @@ namespace Kitbash.Loot
         }
     }
 }
+

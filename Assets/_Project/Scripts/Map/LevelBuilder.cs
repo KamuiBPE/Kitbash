@@ -63,7 +63,7 @@ namespace Kitbash.Map
                 new Vector2(vestibule.x + 2f + 0.5f, vestibule.y - 1.5f - 0.5f), true, vestibule.x, 0);
             BuildWallLine(root, "VestibuleRight",
                 new Vector2(vestibule.x + 2f + 0.5f, vestibule.y - 1.5f - 0.5f),
-                new Vector2(vestibule.x + 2f + 0.5f, vestibule.y + 1.5f + 0.5f), false, vestibule.y, 3);
+                new Vector2(vestibule.x + 2f + 0.5f, vestibule.y + 1.5f + 0.5f), false, vestibule.y, 0);
 
             // 进入地牢的入口传送门
             var portal = new GameObject("LobbyPortal");
@@ -77,14 +77,14 @@ namespace Kitbash.Map
             var rackPositions = new Vector3[3];
             for (int i = 0; i < 3; i++)
             {
-                var rack = new GameObject("WeaponRack_" + i);
-                rack.transform.SetParent(root, false);
-                rack.transform.position = new Vector2(c.x + 3f, c.y + 2f - i * 2f);
-                rackPositions[i] = rack.transform.position;
+                var display = new GameObject("WeaponDisplay_" + i);
+                display.transform.SetParent(root, false);
+                display.transform.position = new Vector2(c.x + 3f, c.y + 2f - i * 2f);
+                rackPositions[i] = display.transform.position;
 
-                var rackSr = rack.AddComponent<SpriteRenderer>();
-                rackSr.sprite = PixelArt.WeaponIcon(i);
-                rackSr.sortingOrder = 1;
+                var displaySr = display.AddComponent<SpriteRenderer>();
+                displaySr.sprite = PixelArt.WeaponIcon(i);
+                displaySr.sortingOrder = 5;
             }
 
             return new BuiltLobby
@@ -305,3 +305,4 @@ namespace Kitbash.Map
         }
     }
 }
+

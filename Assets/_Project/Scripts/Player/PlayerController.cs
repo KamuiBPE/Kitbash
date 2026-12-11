@@ -11,11 +11,11 @@ namespace Kitbash
     {
         [Header("移动手感")]
         [Tooltip("最大移动速度（单位/秒）")]
-        public float moveSpeed = 3.5f;
+        public float moveSpeed = 4.2f;
         [Tooltip("起步加速度（越大越跟手）")]
-        public float acceleration = 30f;
+        public float acceleration = 40f;
         [Tooltip("松开按键后的减速度")]
-        public float deceleration = 45f;
+        public float deceleration = 55f;
 
         [Header("翻滚（4.1）")]
         [Tooltip("翻滚持续时间，全程无敌")]
@@ -179,3 +179,4 @@ namespace Kitbash
         }
     }
 }
+
