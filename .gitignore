@@ -34,3 +34,6 @@ desktop.ini
 # 构建与打包产物
 *.zip
 Build.zip
+
+# Unity 自动生成
+*.slnx
