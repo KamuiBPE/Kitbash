@@ -53,7 +53,7 @@ namespace Kitbash
 
             // 4) 进入地牢
             _boot.EnterDungeon();
-            yield return new WaitForSeconds(0.6f);
+            yield return new WaitForSeconds(1.2f);
             Shot("04_dungeon_weapon");
             yield return null;
 
@@ -225,7 +225,7 @@ namespace Kitbash
 
             // 9) 下一层
             _boot.NextLayer();
-            yield return new WaitForSeconds(0.6f);
+            yield return new WaitForSeconds(1.2f);
             Shot("19_layer2");
             yield return null;
 
@@ -253,7 +253,7 @@ namespace Kitbash
 
             // 11) 第三层 Boss 房：验证小地图提前显示 Boss 符号（3.3）
             _boot.DebugLoadLayer(3);
-            yield return new WaitForSeconds(0.5f);
+            yield return new WaitForSeconds(1.2f);
             var layer3 = _boot.Graph;
             if (layer3 != null && layer3.BossId >= 0)
             {
@@ -310,6 +310,7 @@ namespace Kitbash
         }
     }
 }
+
 
 
 

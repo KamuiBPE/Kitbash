@@ -58,5 +58,34 @@ namespace Kitbash.UI
             style.alignment = TextAnchor.MiddleCenter;
             return style;
         }
+
+        /// <summary>
+        /// 预热动态字体图集：把 UI 会用到的汉字在各档字号下先请求一遍，
+        /// 避免运行中 IMGUI 绘制时字体图集重建导致文字花屏。
+        /// </summary>
+        public static void Warmup()
+        {
+            var font = Get();
+            if (font == null) return;
+
+            const string chars =
+                "生命技力回血充能攻击防御攻速吸血第层金币初始房暂停设置角色面板开始新游戏继续退出" +
+                "背包部件宝石装备首中后末商店购买取消销毁出售价格你的已满不足击败返回主菜单" +
+                "若选择继续游玩将在初始房重生本局加载中检测到存档从上次手动保存处无新游戏" +
+                "移动闪避普通重击蓄力技能一二交互确定全屏切换声音暂不支持改键关闭地图" +
+                "杀戮拼装像素动作自机角色面板生命攻击攻速防御吸血";
+
+            int[] sizes = { 12, 24, 36, 48, 72 };
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                font.RequestCharactersInTexture(chars, sizes[i]);
+            }
+
+            // 动态字体在居中排版时会出现半像素偏移，用双线性采样避免 Point 采样造成的笔画错位
+            if (font.material != null && font.material.mainTexture != null)
+            {
+                font.material.mainTexture.filterMode = FilterMode.Bilinear;
+            }
+        }
     }
 }

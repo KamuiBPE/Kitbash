@@ -45,18 +45,18 @@ namespace Kitbash.UI
 
             var title = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             title.normal.textColor = new Color(1f, 0.9f, 0.5f);
-            GUI.Label(new Rect(box.x + 20f, box.y + 24f, box.width - 40f, 34f), "BOSS DEFEATED", title);
+            GUI.Label(new Rect(box.x + 20f, box.y + 20f, box.width - 40f, 48f), "击败 Boss！", title);
 
-            var body = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            var body = new GUIStyle(GUI.skin.label) { fontSize = 24, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             body.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
-            GUI.Label(new Rect(box.x + 30f, box.y + 76f, box.width - 60f, 60f),
-                "Continue: respawn at the lobby.\nMain Menu: restart the run.", body);
+            GUI.Label(new Rect(box.x + 30f, box.y + 80f, box.width - 60f, 90f),
+                "若选择继续游玩，将在初始房重生。\n返回主菜单将结束本局。", body);
 
-            if (GUI.Button(new Rect(box.x + 40f, box.y + 180f, 240f, 46f), "CONTINUE"))
+            if (GUI.Button(new Rect(box.x + 40f, box.y + 180f, 240f, 46f), "继续游玩"))
             {
                 ContinueGame();
             }
-            if (GUI.Button(new Rect(box.x + 320f, box.y + 180f, 240f, 46f), "MAIN MENU"))
+            if (GUI.Button(new Rect(box.x + 320f, box.y + 180f, 240f, 46f), "返回主菜单"))
             {
                 MainMenu();
             }

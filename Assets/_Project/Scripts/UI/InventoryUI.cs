@@ -1,6 +1,6 @@
 // InventoryUI.cs
-// 作用：M3 的背包界面——5×10 部件包、5×10 宝石包、四个装备位（各左右两格宝石槽），点选放置与右键销毁。
-// 技巧：IMGUI 调试皮肤，坐标按 1920×1080 设计后整体缩放；打开时 Time.timeScale=0 暂停游戏（10.5 的雏形）。
+// 作用：M3 的背包界面——5x10 部件包、5x10 宝石包、四个装备位（各左右两格宝石槽），点选放置与右键销毁。
+// 技巧：IMGUI 调试皮肤，坐标按 1920x1080 设计后整体缩放；打开时 Time.timeScale=0 暂停游戏（10.5 的雏形）。
 using UnityEngine;
 using Kitbash.Weapons;
 
@@ -59,8 +59,8 @@ namespace Kitbash.UI
             _scale = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
             InitStyles();
 
-            // 雾化占位（正式版本用 RT 模糊，M7 做）
-            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.02f, 0.04f, 0.55f));
+            // 雾化背景：低分辨率噪点拉伸 + 暗色遮罩，模拟毛玻璃（正式模糊在 M8 优化）
+            DrawFog();
 
             DrawTitle();
             DrawPartsBag();
@@ -79,12 +79,12 @@ namespace Kitbash.UI
 
         private void DrawTitle()
         {
-            GUI.Label(Rect(120, 60, 900, 40), "INVENTORY  (B / ESC to close)", _title);
+            GUI.Label(Rect(120, 52, 900, 56), "背包（B / Esc 关闭）", _title);
         }
 
         private void DrawPartsBag()
         {
-            GUI.Label(Rect(120, 110, 400, 30), "PARTS BAG 5 x 10", _label);
+            GUI.Label(Rect(120, 108, 400, 42), "部件背包 5 x 10", _label);
 
             const float cell = 58f;
             const float gap = 4f;
@@ -106,7 +106,7 @@ namespace Kitbash.UI
 
         private void DrawGemsBag()
         {
-            GUI.Label(Rect(1480, 110, 400, 30), "GEMS BAG 5 x 10", _label);
+            GUI.Label(Rect(1480, 108, 400, 42), "宝石背包 5 x 10", _label);
 
             const float cell = 56f;
             const float gap = 4f;
@@ -128,7 +128,7 @@ namespace Kitbash.UI
 
         private void DrawEquipment()
         {
-            GUI.Label(Rect(760, 110, 420, 30), "EQUIPPED  (HEAD / MID / REAR / TIP)", _label);
+            GUI.Label(Rect(760, 108, 500, 42), "装备（首 / 中 / 后 / 末）", _label);
 
             const float slot = 96f;
             for (int i = 0; i < 4; i++)
@@ -174,19 +174,19 @@ namespace Kitbash.UI
         {
             var w = Model.Weapon;
             string text = string.Format(
-                "ATK {0}   HP {1}   DEF {2}%   ASPD {3}%   LS {4}%",
+                "攻击 {0}   生命 {1}   防御 {2}%   攻速 {3}%   吸血 {4}%",
                 5 + w.BonusAttack,
                 20 + w.BonusHealth,
                 w.BonusDefensePercent,
                 100 + w.BonusAttackSpeedPercent,
                 w.BonusLifestealPercent);
-            GUI.Label(Rect(760, 650, 600, 30), text, _label);
+            GUI.Label(Rect(760, 648, 700, 44), text, _label);
         }
 
         private void DrawHint()
         {
-            GUI.Label(Rect(120, 780, 1400, 26),
-                "Click item to select, click target to place. Right click a bag item to destroy. Sockets match 6.3 lock order.",
+            GUI.Label(Rect(120, 776, 1500, 38),
+                "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
                 _small);
         }
 
@@ -200,7 +200,7 @@ namespace Kitbash.UI
             float y = box.y + 8 * _scale;
             if (CanSell)
             {
-                string sellLabel = _menuIsGem ? "SELL 40G" : "SELL 20G";
+                string sellLabel = _menuIsGem ? "出售 40G" : "出售 20G";
                 if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), sellLabel))
                 {
                     SellCallback?.Invoke(_menuIndex, _menuIsGem);
@@ -209,7 +209,7 @@ namespace Kitbash.UI
                 y += 42 * _scale;
             }
 
-            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "DESTROY"))
+            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "销毁"))
             {
                 if (_menuIsGem) Model.DestroyGem(_menuIndex);
                 else Model.DestroyPart(_menuIndex);
@@ -217,7 +217,7 @@ namespace Kitbash.UI
             }
             y += 42 * _scale;
 
-            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "CANCEL"))
+            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "取消"))
             {
                 _menuOpen = false;
             }
@@ -387,7 +387,7 @@ namespace Kitbash.UI
                 string text = isGem
                     ? GemName((GemType)Model.GemsBag[index])
                     : PartText(Model.PartsBag[index]);
-                var box = new Rect(m.x + 16, m.y + 16, 320 * _scale, 26 * _scale);
+                var box = new Rect(m.x + 16, m.y + 16, 380 * _scale, 38 * _scale);
                 Fill(box, new Color(0.05f, 0.05f, 0.07f, 0.95f));
                 GUI.Label(box, text, _small);
                 return;
@@ -397,7 +397,7 @@ namespace Kitbash.UI
                 var part = Model.Weapon.Get(slot);
                 if (part != null && GemRules.IsUnlocked(socketIndex, part.SocketCount) && part.HasGem(socketIndex))
                 {
-                    var box = new Rect(m.x + 16, m.y + 16, 260 * _scale, 26 * _scale);
+                    var box = new Rect(m.x + 16, m.y + 16, 320 * _scale, 38 * _scale);
                     Fill(box, new Color(0.05f, 0.05f, 0.07f, 0.95f));
                     GUI.Label(box, GemName(part.GemAt(socketIndex)), _small);
                 }
@@ -410,26 +410,26 @@ namespace Kitbash.UI
             string stat;
             switch (part.Slot)
             {
-                case PartSlot.Head: stat = "HP +" + part.StatValue; break;
-                case PartSlot.Mid: stat = "ATK +" + part.StatValue; break;
-                case PartSlot.Rear: stat = "DEF +" + part.StatValue + "%"; break;
-                default: stat = "ASPD +" + part.StatValue + "%"; break;
+                case PartSlot.Head: stat = "生命 +" + part.StatValue; break;
+                case PartSlot.Mid: stat = "攻击 +" + part.StatValue; break;
+                case PartSlot.Rear: stat = "防御 +" + part.StatValue + "%"; break;
+                default: stat = "攻速 +" + part.StatValue + "%"; break;
             }
-            return string.Format("{0} {1} | {2} | Sockets {3}/4", part.Weapon, part.Slot, stat, part.SocketCount);
+            return string.Format("{0} {1} | {2} | 宝石槽 {3}/4", part.Weapon, part.Slot, stat, part.SocketCount);
         }
 
         private static string GemName(GemType gem)
         {
             switch (gem)
             {
-                case GemType.Attack: return "Attack Gem (+3 ATK)";
-                case GemType.Defense: return "Defense Gem (+10% DEF)";
-                case GemType.Health: return "Health Gem (+10 HP)";
-                case GemType.AttackSpeed: return "ASPD Gem (+15% ASPD)";
-                case GemType.Lifesteal: return "Lifesteal Gem (+10%)";
-                case GemType.Alchemy: return "Alchemy Gem (+5 gold/kill)";
-                case GemType.Chaos: return "Chaos Gem (+2 ATK per unique weapon type)";
-                default: return "Purity Gem (+2 ATK per matching part)";
+                case GemType.Attack: return "攻击宝石（攻击 +3）";
+                case GemType.Defense: return "防御宝石（防御 +10%）";
+                case GemType.Health: return "生命宝石（生命 +10）";
+                case GemType.AttackSpeed: return "攻速宝石（攻速 +15%）";
+                case GemType.Lifesteal: return "吸血宝石（吸血 +10%）";
+                case GemType.Alchemy: return "炼金宝石（每只怪 +5 金币）";
+                case GemType.Chaos: return "混沌宝石（每个不同武器类型 +2 攻击）";
+                default: return "精纯宝石（每个同类型部件 +2 攻击）";
             }
         }
 
@@ -467,12 +467,54 @@ namespace Kitbash.UI
         private void InitStyles()
         {
             if (_label != null) return;
-            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(20 * _scale) };
+            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24 * _scale) };
             _label.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
-            _small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(14 * _scale) };
+            _small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(12 * _scale) };
             _small.normal.textColor = new Color(0.8f, 0.83f, 0.9f);
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(28 * _scale), fontStyle = FontStyle.Bold };
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(36 * _scale), fontStyle = FontStyle.Bold };
             _title.normal.textColor = new Color(0.95f, 0.92f, 0.8f);
+
+            var font = UIFont.Get();
+            if (font != null)
+            {
+                _label.font = font;
+                _small.font = font;
+                _title.font = font;
+            }
+        }
+
+        private Texture2D _fog;
+
+        /// <summary>生成一次低分辨率噪点图，拉伸后形成雾状背景。</summary>
+        private void DrawFog()
+        {
+            if (_fog == null)
+            {
+                const int w = 48;
+                const int h = 27;
+                _fog = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                {
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                var rng = new System.Random(7);
+                var pixels = new Color32[w * h];
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    byte v = (byte)rng.Next(18, 56);
+                    pixels[i] = new Color32(v, v, (byte)(v + 10), 255);
+                }
+                _fog.SetPixels32(pixels);
+                _fog.Apply(false, false);
+            }
+
+            var full = new Rect(0f, 0f, Screen.width, Screen.height);
+            Color old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.75f);
+            GUI.DrawTexture(full, _fog, ScaleMode.StretchToFill, false);
+            GUI.color = new Color(0f, 0f, 0f, 0.45f);
+            GUI.DrawTexture(full, Texture2D.whiteTexture);
+            GUI.color = old;
         }
 
         private Rect Rect(float x, float y, float w, float h)
@@ -497,4 +539,5 @@ namespace Kitbash.UI
         }
     }
 }
+
 

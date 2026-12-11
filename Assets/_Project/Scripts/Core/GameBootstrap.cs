@@ -65,6 +65,7 @@ namespace Kitbash
         private PlayerCombat _combat;
         private ShopDialogUI _shopDialog;
         private VictoryDialogUI _victoryDialog;
+        private LoadingScreen _loading;
         private BossBrain _boss;
         private Health _bossHealth;
         private bool _dying;
@@ -82,6 +83,7 @@ namespace Kitbash
         {
             Instance = this;
             Application.targetFrameRate = 60;
+            // UIFont.Warmup();
 
             BuildCameraAndLight();
             BuildPlayer();
@@ -90,6 +92,7 @@ namespace Kitbash
             SetupInventory();
             _shopDialog = gameObject.AddComponent<ShopDialogUI>();
             _victoryDialog = gameObject.AddComponent<VictoryDialogUI>();
+            _loading = gameObject.AddComponent<LoadingScreen>();
 
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
@@ -206,6 +209,9 @@ namespace Kitbash
                          (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.C))) ToggleCharacterPanel();
                 return;
             }
+
+            // 加载动画期间屏蔽输入
+            if (_loading != null && _loading.IsShowing) return;
 
             // 死亡：短暂停顿后回初始房复活
             if (_dying)
@@ -817,6 +823,7 @@ namespace Kitbash
             if (_lobbyRoot != null) _lobbyRoot.gameObject.SetActive(false);
             _minimap.Visible = true;
             _hud.SetLobby(false);
+            if (_loading != null) _loading.Show(0.7f);
             StartRun();
         }
 
@@ -871,6 +878,7 @@ namespace Kitbash
                 _merchantSeen = false;
                 _chestSeen = false;
             }
+            if (_loading != null) _loading.Show(0.7f);
             LoadLayer();
         }
 
@@ -890,6 +898,7 @@ namespace Kitbash
         public void DebugLoadLayer(int layer)
         {
             _layer = Mathf.Clamp(layer, 1, 3);
+            if (_loading != null) _loading.Show(0.5f);
             LoadLayer();
         }
 
@@ -955,6 +964,7 @@ namespace Kitbash
             }
 
             ApplySave(save);
+            if (_loading != null) _loading.Show(0.7f);
 
             Phase = GamePhase.Playing;
             Time.timeScale = 1f;
@@ -1279,4 +1289,5 @@ namespace Kitbash
         }
     }
 }
+
 

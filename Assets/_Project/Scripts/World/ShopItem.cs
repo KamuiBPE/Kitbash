@@ -34,7 +34,7 @@ namespace Kitbash.World
 
         public override Vector2 Position => transform.position;
 
-        public override string Prompt => Sold ? string.Empty : string.Format("F: BUY {0}  ({1}G)", Label, Price);
+        public override string Prompt => Sold ? string.Empty : string.Format("F：购买 {0}（{1} 金币）", Label, Price);
 
         public string Label
         {
@@ -71,22 +71,22 @@ namespace Kitbash.World
         /// <summary>购买：金币足够、背包有位才成功。</summary>
         public bool TryBuy(out string message)
         {
-            if (Sold) { message = "SOLD OUT"; return false; }
-            if (GameBootstrap.Instance == null) { message = "NO SHOP"; return false; }
-            if (GameBootstrap.Instance.Gold < Price) { message = "NOT ENOUGH GOLD"; return false; }
-            if (Inventory == null) { message = "NO BAG"; return false; }
+            if (Sold) { message = "已售罄"; return false; }
+            if (GameBootstrap.Instance == null) { message = "没有商店"; return false; }
+            if (GameBootstrap.Instance.Gold < Price) { message = "金币不足"; return false; }
+            if (Inventory == null) { message = "没有背包"; return false; }
 
             bool full = IsGem ? Inventory.GemsBagFull : Inventory.PartsBagFull;
-            if (full) { message = "BAG FULL"; return false; }
+            if (full) { message = "背包已满"; return false; }
 
-            if (!GameBootstrap.Instance.TrySpendGold(Price)) { message = "NOT ENOUGH GOLD"; return false; }
+            if (!GameBootstrap.Instance.TrySpendGold(Price)) { message = "金币不足"; return false; }
 
             bool added = IsGem ? Inventory.TryAddGem(Gem) : Inventory.TryAddPart(Part);
-            if (!added) { GameBootstrap.Instance.AddGold(Price); message = "BAG FULL"; return false; }
+            if (!added) { GameBootstrap.Instance.AddGold(Price); message = "背包已满"; return false; }
 
             Sold = true;
             if (_icon != null) _icon.enabled = false;
-            message = "PURCHASED";
+            message = "购买成功";
             Debug.Log("[Shop] bought " + Label + " for " + Price);
             return true;
         }

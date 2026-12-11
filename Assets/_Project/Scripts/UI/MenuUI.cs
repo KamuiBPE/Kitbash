@@ -47,7 +47,7 @@ namespace Kitbash.UI
 
             if (!string.IsNullOrEmpty(_toast) && Time.unscaledTime < _toastUntil)
             {
-                var style = UIFont.Label(Mathf.RoundToInt(22f * _scale), new Color(1f, 0.9f, 0.5f), TextAnchor.MiddleCenter);
+                var style = UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(1f, 0.9f, 0.5f), TextAnchor.MiddleCenter);
                 GUI.Label(Rect(660f, 980f, 600f, 40f), _toast, style);
             }
         }
@@ -88,7 +88,15 @@ namespace Kitbash.UI
 
             GUI.Label(Rect(0f, 1010f, 1920f, 40f),
                 hasSave ? "检测到存档：继续将从上次手动保存处开始" : "无存档：开始新游戏",
-                UIFont.Label(Mathf.RoundToInt(18f * _scale), new Color(0.55f, 0.6f, 0.7f), TextAnchor.MiddleCenter));
+                UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.55f, 0.6f, 0.7f), TextAnchor.MiddleCenter));
+
+            // 字体自检：与 HUD 相同的字符串，用于排查花屏
+            GUI.Label(Rect(200f, 880f, 1520f, 40f),
+                "技力 20 / 20   回血充能 3 / 10   攻击 5   防御 0%   第 1 层   金币 0",
+                UIFont.Label(Mathf.RoundToInt(24f * _scale), Color.white));
+            GUI.Label(Rect(200f, 920f, 1520f, 40f),
+                "部件背包 5 × 10   装备（首 / 中 / 后 / 末）   宝石背包 5 × 10   点击物品选中",
+                UIFont.Label(Mathf.RoundToInt(24f * _scale), Color.white));
         }
 
         // ---------------- 暂停（9.4） ----------------
@@ -97,7 +105,7 @@ namespace Kitbash.UI
         {
             FillScreen(new Color(0f, 0f, 0f, 0.65f));
             Panel(Rect(660f, 200f, 600f, 680f));
-            GUI.Label(Rect(660f, 220f, 600f, 60f), "暂停", UIFont.Title(Mathf.RoundToInt(40f * _scale)));
+            GUI.Label(Rect(660f, 220f, 600f, 60f), "暂停", UIFont.Title(Mathf.RoundToInt(48f * _scale)));
 
             if (Button(Rect(760f, 330f, 400f, 60f), "继续", 24)) _boot.Resume();
             if (Button(Rect(760f, 410f, 400f, 60f), "保存", 24)) _boot.SaveGame();
@@ -138,13 +146,13 @@ namespace Kitbash.UI
                 float x = 480f + col * 520f;
                 float y = 260f + row * 62f;
                 GUI.Label(Rect(x, y, 220f, 40f), keys[i, 0],
-                    UIFont.Label(Mathf.RoundToInt(22f * _scale), new Color(0.85f, 0.88f, 0.95f)));
+                    UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.85f, 0.88f, 0.95f)));
                 GUI.Label(Rect(x + 220f, y, 280f, 40f), keys[i, 1],
-                    UIFont.Label(Mathf.RoundToInt(22f * _scale), new Color(0.6f, 0.85f, 1f)));
+                    UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.6f, 0.85f, 1f)));
             }
 
             GUI.Label(Rect(480f, 760f, 960f, 40f), "本 Demo 无声音，暂不支持改键。",
-                UIFont.Label(Mathf.RoundToInt(18f * _scale), new Color(0.6f, 0.65f, 0.75f)));
+                UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.6f, 0.65f, 0.75f)));
 
             if (Button(Rect(760f, 830f, 400f, 60f), "返回", 24)) _boot.CloseSettings();
         }

@@ -96,8 +96,8 @@ namespace Kitbash.UI
             DrawPlayer(panel, bounds, scale, pad);
 
             GUI.color = Color.white;
-            GUI.Label(new Rect(panel.x + 6f, panel.y + panel.height - 16f, 200f, 16f),
-                "LAYER " + Graph.Layer + "   M = MAP", SmallStyle());
+            GUI.Label(new Rect(panel.x + 6f, panel.y + panel.height - 22f, 200f, 22f),
+                "第 " + Graph.Layer + " 层   M 地图", SmallStyle());
         }
 
         // ---------------- 大地图 ----------------
@@ -110,7 +110,7 @@ namespace Kitbash.UI
             Fill(panel, new Color(0.07f, 0.08f, 0.1f, 0.96f));
 
             GUI.color = Color.white;
-            GUI.Label(new Rect(panel.x + 12f, panel.y + 8f, 400f, 20f), "LAYER MAP  (M / ESC to close)", SmallStyle());
+            GUI.Label(new Rect(panel.x + 12f, panel.y + 6f, 420f, 28f), "本层地图（M / Esc 关闭）", SmallStyle());
 
             Rect bounds = PaddedBounds(Graph.WorldBounds(), 2f);
             float pad = 24f;
@@ -227,7 +227,7 @@ namespace Kitbash.UI
         {
             if (_small == null)
             {
-                _small = new GUIStyle(GUI.skin.label) { fontSize = 11 };
+                _small = new GUIStyle(GUI.skin.label) { fontSize = 12 };
                 _small.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
             }
             return _small;
@@ -238,7 +238,7 @@ namespace Kitbash.UI
         {
             if (_center == null)
             {
-                _center = new GUIStyle(GUI.skin.label) { fontSize = 10, alignment = TextAnchor.MiddleCenter };
+                _center = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter };
                 _center.normal.textColor = new Color(0.05f, 0.05f, 0.05f);
             }
             return _center;

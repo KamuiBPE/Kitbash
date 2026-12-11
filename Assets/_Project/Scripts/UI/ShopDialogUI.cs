@@ -53,28 +53,28 @@ namespace Kitbash.UI
             Fill(box, new Color(0.09f, 0.1f, 0.13f, 0.98f));
             Outline(box, new Color(0.45f, 0.48f, 0.56f, 1f));
 
-            var title = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold };
+            var title = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold };
             title.normal.textColor = new Color(0.95f, 0.92f, 0.8f);
-            GUI.Label(new Rect(box.x + 20f, box.y + 16f, 480f, 30f), "SHOP", title);
+            GUI.Label(new Rect(box.x + 20f, box.y + 16f, 480f, 30f), "商店", title);
 
-            GUI.Label(new Rect(box.x + 20f, box.y + 60f, 480f, 24f), Current.Label, Style(16));
-            GUI.Label(new Rect(box.x + 20f, box.y + 86f, 480f, 24f), Current.Detail, Style(14));
-            GUI.Label(new Rect(box.x + 20f, box.y + 116f, 480f, 24f),
-                string.Format("PRICE {0}G    YOUR GOLD {1}", Current.Price, GameBootstrap.Instance != null ? GameBootstrap.Instance.Gold : 0),
-                Style(14));
+            GUI.Label(new Rect(box.x + 20f, box.y + 58f, 480f, 36f), Current.Label, Style(24));
+            GUI.Label(new Rect(box.x + 20f, box.y + 92f, 480f, 34f), Current.Detail, Style(24));
+            GUI.Label(new Rect(box.x + 20f, box.y + 124f, 480f, 34f),
+                string.Format("价格 {0} 金币    你的金币 {1}", Current.Price, GameBootstrap.Instance != null ? GameBootstrap.Instance.Gold : 0),
+                Style(12));
 
             if (!string.IsNullOrEmpty(_message))
             {
-                var msg = Style(14);
+                var msg = Style(12);
                 msg.normal.textColor = new Color(1f, 0.6f, 0.4f);
-                GUI.Label(new Rect(box.x + 20f, box.y + 142f, 480f, 24f), _message, msg);
+                GUI.Label(new Rect(box.x + 20f, box.y + 156f, 480f, 34f), _message, msg);
             }
 
-            if (GUI.Button(new Rect(box.x + 20f, box.y + 180f, 220f, 40f), "BUY"))
+            if (GUI.Button(new Rect(box.x + 20f, box.y + 180f, 220f, 40f), "购买"))
             {
                 Buy();
             }
-            if (GUI.Button(new Rect(box.x + 280f, box.y + 180f, 220f, 40f), "CANCEL"))
+            if (GUI.Button(new Rect(box.x + 280f, box.y + 180f, 220f, 40f), "取消"))
             {
                 Close();
             }
@@ -104,4 +104,5 @@ namespace Kitbash.UI
         }
     }
 }
+
 
