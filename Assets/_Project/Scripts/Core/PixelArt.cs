@@ -244,5 +244,69 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>8×8 白色横条，用作剑气/裂痕的拉伸贴图。</summary>
+        public static Sprite LineSprite()
+        {
+            return MakeSprite(8, 8, (x, y) =>
+            {
+                if (y < 2 || y > 5) return new Color32(0, 0, 0, 0);
+                byte a = (byte)(y == 2 || y == 5 ? 150 : 255);
+                return new Color32(255, 255, 255, a);
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>16×32 圣剑图标（技能二坠落用）。</summary>
+        public static Sprite SwordSprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 steel = new Color32(0xD8, 0xE4, 0xFF, 0xFF);
+            Color32 gold = new Color32(0xF0, 0xD0, 0x60, 0xFF);
+            return MakeSprite(16, 32, (x, y) =>
+            {
+                if (x >= 7 && x <= 8 && y >= 8) return steel;
+                if (y >= 6 && y <= 7 && x >= 4 && x <= 11) return gold;
+                if (x >= 7 && x <= 8 && y >= 1 && y <= 5) return gold;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>32×32 白色圆环（技能开启提示）。</summary>
+        public static Sprite RingSprite()
+        {
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                float dx = x - 15.5f;
+                float dy = y - 15.5f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                if (d < 11f || d > 15f) return new Color32(0, 0, 0, 0);
+                return new Color32(255, 255, 255, 200);
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>32×32 练习木桩：木柱 + 草靶。</summary>
+        public static Sprite DummySprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 wood = new Color32(0x8A, 0x62, 0x3C, 0xFF);
+            Color32 woodDark = new Color32(0x5E, 0x40, 0x26, 0xFF);
+            Color32 straw = new Color32(0xD8, 0xB8, 0x58, 0xFF);
+            Color32 strawDark = new Color32(0xA8, 0x88, 0x38, 0xFF);
+            Color32 red = new Color32(0xB0, 0x30, 0x2F, 0xFF);
+
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                if (x >= 14 && x <= 17 && y <= 12) return wood;              // 立柱
+                if (y >= 13 && y <= 26 && x >= 7 && x <= 24)                  // 靶心
+                {
+                    int cx = Mathf.Abs(x - 15);
+                    int cy = Mathf.Abs(y - 19);
+                    if (cx + cy <= 2) return red;
+                    if (cx + cy <= 5) return straw;
+                    return strawDark;
+                }
+                if (y >= 27 && y <= 29 && x >= 6 && x <= 25) return woodDark; // 横梁
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }

@@ -6,6 +6,7 @@ using System.IO;
 using UnityEngine;
 using Kitbash.UI;
 using Kitbash.Weapons;
+using Kitbash.Combat;
 
 namespace Kitbash
 {
@@ -61,14 +62,57 @@ namespace Kitbash
             Shot("05_room");
             yield return null;
 
-            // 6) 背包：发 6 个部件 + 4 颗宝石，打开界面
+            // 6) 战斗：传送到木桩旁，普攻三连 + 技能二（圣剑）
+            var targets = CombatTarget.All;
+            if (targets.Count > 0)
+            {
+                var dummy = targets[0];
+                _player.transform.position = (Vector2)dummy.transform.position + new Vector2(-1.6f, 0f);
+                _boot.Combat.SetTestAim(dummy.transform.position);
+
+                int hpBefore = dummy.Health.Current;
+                _boot.Combat.TestNormalAttack();
+                yield return new WaitForSeconds(1.4f);
+                Shot("06_attack_normal");
+                yield return null;
+
+                int hpAfterNormal = dummy.Health.Current;
+                _boot.Combat.TestSkillE();
+                yield return new WaitForSeconds(0.4f);
+                Shot("07_skill_e");
+                yield return null;
+
+                Debug.Log(string.Format("[AutoTest] combat hp {0}->{1}->{2} tech={3}",
+                    hpBefore, hpAfterNormal, dummy.Health.Current, _boot.Combat.Tech));
+
+                // 长枪：E 圣枪形态 + 冲刺普攻
+                _boot.SelectWeapon(WeaponType.Spear);
+                _boot.Combat.SetTestAim(dummy.transform.position);
+                _boot.Combat.TestSkillE();
+                yield return new WaitForSeconds(0.25f);
+                Shot("08_spear_stance");
+                yield return null;
+                _boot.Combat.TestNormalAttack();
+                yield return new WaitForSeconds(0.6f);
+
+                // 骑士剑：Q 增伤 + E 圣剑
+                _boot.SelectWeapon(WeaponType.KnightSword);
+                _boot.Combat.SetTestAim(dummy.transform.position);
+                _boot.Combat.TestSkillQ();
+                _boot.Combat.TestSkillE();
+                yield return new WaitForSeconds(0.35f);
+                Shot("09_sword_skill_e");
+                yield return null;
+            }
+
+            // 7) 背包：发 6 个部件 + 4 颗宝石，打开界面
             for (int i = 0; i < 6; i++) _boot.DebugGrantPart();
             for (int i = 0; i < 4; i++) _boot.DebugGrantGem();
 
             var inv = _boot.Inventory;
             _boot.InventoryUI.SetOpen(true);
             yield return new WaitForSecondsRealtime(0.3f);
-            Shot("06_inventory");
+            Shot("10_inventory");
             yield return null;
 
             // 7) 装上一个部件并镶嵌一颗宝石
@@ -105,7 +149,7 @@ namespace Kitbash
             }
 
             yield return null;
-            Shot("07_inventory_socketed");
+            Shot("11_inventory_socketed");
             yield return null;
             _boot.InventoryUI.SetOpen(false);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -113,7 +157,7 @@ namespace Kitbash
             // 8) 大地图（截图在帧末完成，必须先等一帧再关闭）
             _map.SetBigMap(true);
             yield return new WaitForSeconds(0.3f);
-            Shot("08_bigmap");
+            Shot("12_bigmap");
             yield return null;
             _map.SetBigMap(false);
             yield return new WaitForSeconds(0.3f);
@@ -121,7 +165,7 @@ namespace Kitbash
             // 9) 下一层
             _boot.NextLayer();
             yield return new WaitForSeconds(0.6f);
-            Shot("09_layer2");
+            Shot("13_layer2");
             yield return null;
 
             // 10) 门洞通行
@@ -142,7 +186,7 @@ namespace Kitbash
                 _player.SetTestInput(Vector2.zero);
                 float moved = Vector2.Distance(start, _player.transform.position);
                 Debug.Log("[AutoTest] door walk moved=" + moved.ToString("F2"));
-                Shot("10_door");
+                Shot("14_door");
                 yield return null;
             }
 
@@ -158,7 +202,7 @@ namespace Kitbash
                     bossRoom.Center.y - bossRoom.Height * 0.5f - 2.5f,
                     0f);
                 yield return new WaitForSeconds(0.4f);
-                Shot("11_boss_near");
+                Shot("15_boss_near");
                 yield return null;
             }
 
@@ -177,3 +221,5 @@ namespace Kitbash
         }
     }
 }
+
+

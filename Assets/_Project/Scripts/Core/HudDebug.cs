@@ -1,18 +1,20 @@
 // HudDebug.cs
-// 作用：M2/M3 的临时调试 HUD，显示层数/种子/角色面板数值/武器类型与操作提示。
-// 技巧：OnGUI 不依赖 UI 层级和字体资源，正式 HUD 在 M7 按第九章替换。
+// 作用：M2–M4 的调试 HUD——层数/种子、武器面板、血条、技力、回血充能、蓄力条与操作提示。
+// 技巧：IMGUI 直接画，不依赖 UI 资源；正式 HUD 在 M7 按第九章替换。
 using UnityEngine;
 using Kitbash.Map;
 using Kitbash.Weapons;
+using Kitbash.Combat;
 
 namespace Kitbash
 {
-    /// <summary>临时 HUD，仅用于开发阶段验证，不参与正式 UI 布局。</summary>
+    /// <summary>临时 HUD，仅用于开发阶段验证。</summary>
     public class HudDebug : MonoBehaviour
     {
         private PlayerController _player;
+        private PlayerCombat _combat;
         private GUIStyle _style;
-        private string _info = "M2";
+        private string _info = "M4";
         private bool _inLobby;
         private string _weaponInfo = "Weapon: Sword | ATK 5 | HP 20 | DEF 0% | ASPD 100%";
 
@@ -21,9 +23,14 @@ namespace Kitbash
             _player = player;
         }
 
+        public void BindCombat(PlayerCombat combat)
+        {
+            _combat = combat;
+        }
+
         public void SetInfo(int layer, int seed, RoomGraph graph)
         {
-            _info = string.Format("M2 | L{0} seed={1} rooms={2}", layer, seed, graph != null ? graph.Rooms.Count : 0);
+            _info = string.Format("M4 | L{0} seed={1} rooms={2}", layer, seed, graph != null ? graph.Rooms.Count : 0);
         }
 
         public void SetLobby(bool inLobby)
@@ -31,7 +38,6 @@ namespace Kitbash
             _inLobby = inLobby;
         }
 
-        /// <summary>按当前武器与宝石汇总出面板（基础值来自 4.2）。</summary>
         public void SetWeapon(WeaponRuntime weapon, WeaponType type)
         {
             if (weapon == null) return;
@@ -58,18 +64,61 @@ namespace Kitbash
             string text;
             if (_inLobby)
             {
-                text = "LOBBY | WASD move | F near rack = pick weapon | F at entrance = enter dungeon | F11 fullscreen";
+                text = "LOBBY | WASD move | F near rack = pick weapon | F at entrance = enter dungeon | F11";
             }
             else
             {
                 text = string.Format(
-                    "{0} | WASD move | Shift dodge ({1}/2) | M map | F portal | 1/2/3 weapon | F11",
-                    _info,
-                    _player.DodgeCharges);
+                    "{0} | WASD | LMB attack | RMB heavy(hold) | Q/E skills | R heal | B bag | M map | F portal | F11",
+                    _info);
             }
 
-            GUI.Label(new Rect(10f, 8f, 1600f, 24f), text, _style);
-            GUI.Label(new Rect(10f, 28f, 1600f, 24f), _weaponInfo, _style);
+            GUI.Label(new Rect(10f, 8f, 1700f, 24f), text, _style);
+            GUI.Label(new Rect(10f, 28f, 1700f, 24f), _weaponInfo, _style);
+
+            if (_combat != null && _combat.Health != null && !_inLobby)
+            {
+                DrawBar(new Rect(10f, 54f, 300f, 16f),
+                    _combat.Health.Current / (float)_combat.Health.Max,
+                    new Color(0.80f, 0.25f, 0.25f),
+                    string.Format("HP {0}/{1}", _combat.Health.Current, _combat.Health.Max));
+
+                DrawBar(new Rect(10f, 74f, 300f, 12f),
+                    _combat.Tech / (float)_combat.MaxTech,
+                    new Color(0.30f, 0.60f, 1f),
+                    string.Format("TECH {0}/{1}", _combat.Tech, _combat.MaxTech));
+
+                GUI.Label(new Rect(320f, 50f, 700f, 24f),
+                    string.Format("Heal charges {0}  |  charge {1}/10  |  INV {2}  |  Holy {3}",
+                        _combat.HealCharges, _combat.HealEnergy,
+                        _combat.IsInvulnerable ? "YES" : "no",
+                        _combat.HolyStance ? "YES" : "no"),
+                    _style);
+
+                // 蓄力条：跟随角色头顶（10.3 的简化版）
+                if (_combat.IsCharging && Camera.main != null)
+                {
+                    Vector3 sp = Camera.main.WorldToScreenPoint(_player.transform.position + Vector3.up * 1.5f);
+                    var bar = new Rect(sp.x - 32f, Screen.height - sp.y, 64f, 10f);
+                    DrawBar(bar, _combat.ChargeRatio, new Color(1f, 0.85f, 0.3f), "");
+                }
+            }
+        }
+
+        private static void DrawBar(Rect rect, float fill, Color color, string label)
+        {
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(rect.x + 1f, rect.y + 1f, (rect.width - 2f) * Mathf.Clamp01(fill), rect.height - 2f),
+                Texture2D.whiteTexture);
+
+            GUI.color = Color.white;
+            if (!string.IsNullOrEmpty(label))
+            {
+                GUI.Label(rect, label, new GUIStyle(GUI.skin.label) { fontSize = 11, alignment = TextAnchor.MiddleCenter });
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ using UnityEngine.Rendering.Universal;
 using Kitbash.Map;
 using Kitbash.UI;
 using Kitbash.Weapons;
+using Kitbash.Combat;
 
 namespace Kitbash
 {
@@ -36,6 +37,8 @@ namespace Kitbash
         private WeaponView _weaponView;
         private InventoryModel _inventory;
         private InventoryUI _inventoryUI;
+        private Health _playerHealth;
+        private PlayerCombat _combat;
         private readonly System.Random _debugRng = new System.Random(20261211);
 
         private int _seed;
@@ -114,6 +117,7 @@ namespace Kitbash
             _weapon = WeaponFactory.CreateDefault(type);
             if (_weaponView != null) _weaponView.SetWeapon(_weapon);
             if (_inventory != null) _inventory.ReplaceWeapon(_weapon);
+            if (_combat != null) _combat.SetWeapon(_weapon);
             if (_hud != null) _hud.SetWeapon(_weapon, type);
             Debug.Log("[Weapon] selected " + type);
         }
@@ -126,11 +130,45 @@ namespace Kitbash
         /// <summary>背包界面（测试用）。</summary>
         public InventoryUI InventoryUI => _inventoryUI;
 
+        /// <summary>战斗控制器（测试用）。</summary>
+        public PlayerCombat Combat => _combat;
+
         private void SetupInventory()
         {
             _inventory = new InventoryModel(_weapon);
             _inventoryUI = gameObject.AddComponent<InventoryUI>();
             _inventoryUI.Model = _inventory;
+        }
+
+        /// <summary>在出生点周围放三个练习木桩，M4 用于验证战斗数值（M6 换成真正小怪）。</summary>
+        private void SpawnTrainingDummies(RoomNode spawnRoom)
+        {
+            Vector2[] offsets =
+            {
+                new Vector2(3f, 1.6f),
+                new Vector2(3f, -1.6f),
+                new Vector2(-3f, 1.6f)
+            };
+
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                var go = new GameObject("TrainingDummy_" + i);
+                go.transform.SetParent(_levelRoot, false);
+                go.transform.position = spawnRoom.Center + offsets[i];
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = PixelArt.DummySprite();
+                sr.sortingOrder = 9;
+
+                var col = go.AddComponent<BoxCollider2D>();
+                col.size = new Vector2(0.8f, 1.2f);
+
+                var health = go.AddComponent<Health>();
+                health.Configure(120, true);
+
+                go.AddComponent<CombatTarget>();
+                go.AddComponent<TrainingDummy>();
+            }
         }
 
         /// <summary>调试：给背包一颗随机部件（F1）。</summary>
@@ -207,6 +245,9 @@ namespace Kitbash
             _portal = built.Portal;
 
             _player.transform.position = _graph.Get(_graph.SpawnId).Center;
+
+            _combat.SetLayer(_layer);
+            SpawnTrainingDummies(_graph.Get(_graph.SpawnId));
 
             _minimap.SetGraph(_graph);
             _hud.SetInfo(_layer, _seed, _graph);
@@ -305,6 +346,13 @@ namespace Kitbash
 
             _player = go.AddComponent<PlayerController>();
 
+            // 战斗组件：血量 + 攻击控制器
+            _playerHealth = go.AddComponent<Health>();
+            _playerHealth.Configure(20, true);
+            _combat = go.AddComponent<PlayerCombat>();
+            _combat.Controller = _player;
+            _combat.Health = _playerHealth;
+
             var follow = _camera.GetComponent<FollowCamera>();
             if (follow != null) follow.target = go.transform;
         }
@@ -313,6 +361,7 @@ namespace Kitbash
         {
             _hud = gameObject.AddComponent<HudDebug>();
             _hud.Bind(_player);
+            _hud.BindCombat(_combat);
 
             gameObject.AddComponent<ScreenshotHotkey>();
         }
