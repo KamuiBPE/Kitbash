@@ -7,12 +7,19 @@ using Kitbash.Map;
 using Kitbash.UI;
 using Kitbash.Weapons;
 using Kitbash.Combat;
+using Kitbash.Loot;
+using Kitbash.World;
 
 namespace Kitbash
 {
     /// <summary>游戏入口与层流程。</summary>
     public class GameBootstrap : MonoBehaviour
     {
+        /// <summary>全局入口（掉落、宝箱、交互都需要它）。</summary>
+        public static GameBootstrap Instance { get; private set; }
+
+        /// <summary>当前金币。</summary>
+        public int Gold { get; private set; }
         [Header("调试")]
         [Tooltip("勾选后使用固定种子，方便复现同一张地图")]
         public bool useFixedSeed;
@@ -40,6 +47,7 @@ namespace Kitbash
         private Health _playerHealth;
         private PlayerCombat _combat;
         private readonly System.Random _debugRng = new System.Random(20261211);
+        private System.Random _lootRng = new System.Random(1);
 
         private int _seed;
         private int _layer = 1;
@@ -48,6 +56,7 @@ namespace Kitbash
 
         private void Awake()
         {
+            Instance = this;
             Application.targetFrameRate = 60;
 
             BuildCameraAndLight();
@@ -66,6 +75,14 @@ namespace Kitbash
         private void Update()
         {
             if (_player == null) return;
+
+            // 背包打开时隐藏 HUD 与小地图
+            if (_inventoryUI != null)
+            {
+                bool bagOpen = _inventoryUI.IsOpen;
+                if (_hud != null) _hud.Visible = !bagOpen;
+                if (bagOpen) return;
+            }
 
             // 初始房：走到武器架旁按 F 选武器；走到入口门旁按 F 进入地牢
             if (_inLobby)
@@ -92,6 +109,15 @@ namespace Kitbash
 
             // 背包打开时隐藏小地图，避免盖住 UI
             if (_minimap != null) _minimap.Visible = !_inventoryUI.IsOpen;
+
+            // 交互物（宝箱/商店）优先于传送门
+            var interactable = InteractableRegistry.Nearest(_player.transform.position, 1.4f);
+            _hud.SetPrompt(interactable != null ? interactable.Prompt : string.Empty);
+            if (interactable != null)
+            {
+                if (Input.GetKeyDown(KeyCode.F)) interactable.Interact();
+                return;
+            }
 
             if (_portal == null) return;
             if (Vector2.Distance(_player.transform.position, _portal.position) > 1.3f) return;
@@ -168,7 +194,165 @@ namespace Kitbash
 
                 go.AddComponent<CombatTarget>();
                 go.AddComponent<TrainingDummy>();
+
+                var loot = go.AddComponent<LootOnDeath>();
+                loot.Layer = _layer;
+                loot.Weapon = _weapon;
             }
+        }
+
+        /// <summary>按房间类型放置宝箱/商人。</summary>
+        private void SpawnRoomObjects(RoomGraph graph)
+        {
+            for (int i = 0; i < graph.Rooms.Count; i++)
+            {
+                var room = graph.Rooms[i];
+                if (room.Type == RoomType.Chest) CreateChest(room);
+                else if (room.Type == RoomType.Merchant) CreateMerchantCamp(room);
+            }
+        }
+
+        private void CreateChest(RoomNode room)
+        {
+            CreateChestAt(room.Center);
+        }
+
+        /// <summary>在指定位置生成宝箱（测试/调试用）。</summary>
+        public Chest CreateChestAt(Vector2 center)
+        {
+            var go = new GameObject("Chest");
+            go.transform.SetParent(_levelRoot, false);
+            go.transform.position = center;
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = PixelArt.ChestSprite(false);
+            sr.sortingOrder = 6;
+
+            var chest = go.AddComponent<Chest>();
+            chest.Layer = _layer;
+            return chest;
+        }
+
+        /// <summary>测试接口：在玩家旁边生成一个宝箱。</summary>
+        public Chest DebugSpawnChestNearPlayer()
+        {
+            return CreateChestAt((Vector2)_player.transform.position + new Vector2(2f, 0f));
+        }
+
+        /// <summary>商人房：火堆 + 商人占位（商品与购买在 M5 后半段接入）。</summary>
+        private void CreateMerchantCamp(RoomNode room)
+        {
+            var fire = new GameObject("MerchantFire");
+            fire.transform.SetParent(_levelRoot, false);
+            fire.transform.position = room.Center + new Vector2(-1.5f, 0f);
+            var fireSr = fire.AddComponent<SpriteRenderer>();
+            fireSr.sprite = PixelArt.CampfireSprite();
+            fireSr.sortingOrder = 4;
+
+            var merchant = new GameObject("Merchant");
+            merchant.transform.SetParent(_levelRoot, false);
+            merchant.transform.position = room.Center + new Vector2(0.8f, 0f);
+            var merchantSr = merchant.AddComponent<SpriteRenderer>();
+            merchantSr.sprite = PixelArt.PlayerSprite(true);
+            merchantSr.color = new Color(0.95f, 0.85f, 0.6f);
+            merchantSr.sortingOrder = 6;
+        }
+
+        /// <summary>金币入账。</summary>
+        public void AddGold(int amount)
+        {
+            if (amount <= 0) return;
+            Gold += amount;
+            if (_hud != null) _hud.SetGold(Gold);
+        }
+
+        /// <summary>打开宝箱：按 5.7 产出部件与宝石。</summary>
+        public void OpenChest(Chest chest)
+        {
+            int layer = Mathf.Clamp(chest.Layer, 1, 3);
+            int partCount = LootService.RollChestPartCount(_lootRng);
+            int gemCount = LootService.RollChestGemCount(_lootRng);
+
+            SpawnPartDrops(chest.Position, LootService.RollParts(layer, partCount, _lootRng));
+            SpawnGemDrops(chest.Position, LootService.RollGems(gemCount, _lootRng));
+
+            Debug.Log(string.Format("[Loot] chest opened parts={0} gems={1}", partCount, gemCount));
+        }
+
+        /// <summary>击杀掉落：金币 + 部件 + 宝石（5.3）。</summary>
+        public void SpawnKillLoot(Vector2 position, int layer, WeaponRuntime weapon)
+        {
+            layer = Mathf.Clamp(layer, 1, 3);
+            int alchemy = weapon != null ? weapon.AlchemyGoldPerKill : 0;
+            int gold = LootService.RollGold(layer, _lootRng, alchemy);
+            SpawnGoldCoins(position, gold);
+
+            var parts = LootService.RollParts(layer, LootService.RollPartCount(_lootRng), _lootRng);
+            SpawnPartDrops(position, parts);
+
+            var gems = LootService.RollGems(LootService.RollGemCount(_lootRng), _lootRng);
+            SpawnGemDrops(position, gems);
+
+            Debug.Log(string.Format("[Loot] kill drop gold={0} parts={1} gems={2}", gold, parts.Count, gems.Count));
+        }
+
+        private void SpawnPartDrops(Vector2 position, System.Collections.Generic.List<PartInstance> parts)
+        {
+            for (int i = 0; i < parts.Count; i++)
+            {
+                SpawnGround(position, LootKind.Part, parts[i], GemType.Attack, 0);
+            }
+        }
+
+        private void SpawnGemDrops(Vector2 position, System.Collections.Generic.List<GemType> gems)
+        {
+            for (int i = 0; i < gems.Count; i++)
+            {
+                SpawnGround(position, LootKind.Gem, null, gems[i], 0);
+            }
+        }
+
+        private void SpawnGoldCoins(Vector2 position, int totalGold)
+        {
+            int sprites = LootService.RollGoldSpriteCount(_lootRng);
+            int remaining = totalGold;
+            for (int i = 0; i < sprites && remaining > 0; i++)
+            {
+                int share = i == sprites - 1 ? remaining : Mathf.Max(1, totalGold / sprites + _lootRng.Next(-2, 3));
+                share = Mathf.Clamp(share, 1, remaining);
+                remaining -= share;
+                SpawnGround(position, LootKind.Gold, null, GemType.Attack, share);
+            }
+        }
+
+        private void SpawnGround(Vector2 position, LootKind kind, PartInstance part, GemType gem, int gold)
+        {
+            var go = new GameObject("Loot_" + kind);
+            go.transform.SetParent(_levelRoot, false);
+            go.transform.position = position + Random.insideUnitCircle * 0.8f;
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sortingOrder = 5;
+            switch (kind)
+            {
+                case LootKind.Part:
+                    sr.sprite = WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 10);
+                    break;
+                case LootKind.Gem:
+                    sr.sprite = PixelArt.GemSprite(gem);
+                    go.transform.localScale = Vector3.one * 0.6f;
+                    break;
+                default:
+                    sr.sprite = Resources.Load<Sprite>("Art/Weapons/gold_10");
+                    break;
+            }
+
+            var item = go.AddComponent<GroundItem>();
+            item.Kind = kind;
+            item.Part = part;
+            item.Gem = gem;
+            item.Gold = gold;
+            item.Init(this, _player.transform, _inventory);
         }
 
         /// <summary>调试：给背包一颗随机部件（F1）。</summary>
@@ -228,6 +412,7 @@ namespace Kitbash
         public void StartRun()
         {
             _seed = useFixedSeed ? fixedSeed : System.Environment.TickCount;
+            _lootRng = new System.Random(_seed);
             _layer = 1;
             _merchantSeen = false;
             _chestSeen = false;
@@ -244,6 +429,8 @@ namespace Kitbash
             _levelRoot = built.Root;
             _portal = built.Portal;
 
+            SpawnRoomObjects(_graph);
+
             _player.transform.position = _graph.Get(_graph.SpawnId).Center;
 
             _combat.SetLayer(_layer);
@@ -251,6 +438,7 @@ namespace Kitbash
 
             _minimap.SetGraph(_graph);
             _hud.SetInfo(_layer, _seed, _graph);
+            _hud.SetGold(Gold);
 
             Debug.Log(string.Format("[Map] layer={0} seed={1} rooms={2} boss={3}",
                 _layer, _seed, _graph.Rooms.Count, _graph.BossId));

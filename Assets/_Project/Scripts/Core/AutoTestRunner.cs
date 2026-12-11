@@ -7,6 +7,7 @@ using UnityEngine;
 using Kitbash.UI;
 using Kitbash.Weapons;
 using Kitbash.Combat;
+using Kitbash.World;
 
 namespace Kitbash
 {
@@ -105,14 +106,46 @@ namespace Kitbash
                 yield return null;
             }
 
-            // 7) 背包：发 6 个部件 + 4 颗宝石，打开界面
+            // 7) 击杀木桩 → 掉落（金币/部件/宝石）
+            var lootDummy = CombatTarget.All.Count > 0 ? CombatTarget.All[0] : null;
+            if (lootDummy != null)
+            {
+                _player.transform.position = Vector3.zero;
+                lootDummy.Health.Take(9999);
+                yield return new WaitForSeconds(0.6f);
+                Shot("10_loot");
+                yield return null;
+
+                // 8) 走近拾取
+                _player.transform.position = lootDummy.transform.position;
+                yield return new WaitForSeconds(1.4f);
+                Shot("11_loot_picked");
+                yield return null;
+                Debug.Log(string.Format("[AutoTest] loot gold={0} parts={1} gems={2}",
+                    _boot.Gold, CountParts(_boot.Inventory), CountGems(_boot.Inventory)));
+            }
+
+            // 9) 宝箱（本层没有宝箱房时临时生成一个用于验收）
+            Chest chest = Object.FindObjectOfType<Chest>();
+            if (chest == null) chest = _boot.DebugSpawnChestNearPlayer();
+            if (chest != null)
+            {
+                _player.transform.position = (Vector2)chest.transform.position + new Vector2(0f, -1.2f);
+                chest.Interact();
+                yield return new WaitForSeconds(0.8f);
+                Shot("12_chest");
+                yield return null;
+                Debug.Log("[AutoTest] chest opened=" + chest.Opened);
+            }
+
+            // 10) 背包：发 6 个部件 + 4 颗宝石，打开界面
             for (int i = 0; i < 6; i++) _boot.DebugGrantPart();
             for (int i = 0; i < 4; i++) _boot.DebugGrantGem();
 
             var inv = _boot.Inventory;
             _boot.InventoryUI.SetOpen(true);
             yield return new WaitForSecondsRealtime(0.3f);
-            Shot("10_inventory");
+            Shot("14_inventory");
             yield return null;
 
             // 7) 装上一个部件并镶嵌一颗宝石
@@ -149,7 +182,7 @@ namespace Kitbash
             }
 
             yield return null;
-            Shot("11_inventory_socketed");
+            Shot("15_inventory_socketed");
             yield return null;
             _boot.InventoryUI.SetOpen(false);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -157,7 +190,7 @@ namespace Kitbash
             // 8) 大地图（截图在帧末完成，必须先等一帧再关闭）
             _map.SetBigMap(true);
             yield return new WaitForSeconds(0.3f);
-            Shot("12_bigmap");
+            Shot("16_bigmap");
             yield return null;
             _map.SetBigMap(false);
             yield return new WaitForSeconds(0.3f);
@@ -165,7 +198,7 @@ namespace Kitbash
             // 9) 下一层
             _boot.NextLayer();
             yield return new WaitForSeconds(0.6f);
-            Shot("13_layer2");
+            Shot("17_layer2");
             yield return null;
 
             // 10) 门洞通行
@@ -186,7 +219,7 @@ namespace Kitbash
                 _player.SetTestInput(Vector2.zero);
                 float moved = Vector2.Distance(start, _player.transform.position);
                 Debug.Log("[AutoTest] door walk moved=" + moved.ToString("F2"));
-                Shot("14_door");
+                Shot("18_door");
                 yield return null;
             }
 
@@ -202,7 +235,7 @@ namespace Kitbash
                     bossRoom.Center.y - bossRoom.Height * 0.5f - 2.5f,
                     0f);
                 yield return new WaitForSeconds(0.4f);
-                Shot("15_boss_near");
+                Shot("19_boss_near");
                 yield return null;
             }
 
@@ -219,7 +252,23 @@ namespace Kitbash
             ScreenCapture.CaptureScreenshot(file);
             Debug.Log("[AutoTest] shot -> " + file);
         }
+
+        private static int CountParts(InventoryModel inventory)
+        {
+            int count = 0;
+            for (int i = 0; i < InventoryModel.BagSize; i++) if (inventory.PartsBag[i] != null) count++;
+            return count;
+        }
+
+        private static int CountGems(InventoryModel inventory)
+        {
+            int count = 0;
+            for (int i = 0; i < InventoryModel.BagSize; i++) if (inventory.GemsBag[i] >= 0) count++;
+            return count;
+        }
     }
 }
+
+
 
 

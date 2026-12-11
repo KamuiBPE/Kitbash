@@ -17,6 +17,10 @@ namespace Kitbash
         private string _info = "M4";
         private bool _inLobby;
         private string _weaponInfo = "Weapon: Sword | ATK 5 | HP 20 | DEF 0% | ASPD 100%";
+        private int _gold;
+        private string _prompt = string.Empty;
+        /// <summary>背包等全屏界面打开时隐藏 HUD，避免文字叠在一起。</summary>
+        public bool Visible = true;
 
         public void Bind(PlayerController player)
         {
@@ -38,6 +42,16 @@ namespace Kitbash
             _inLobby = inLobby;
         }
 
+        public void SetGold(int gold)
+        {
+            _gold = gold;
+        }
+
+        public void SetPrompt(string prompt)
+        {
+            _prompt = prompt;
+        }
+
         public void SetWeapon(WeaponRuntime weapon, WeaponType type)
         {
             if (weapon == null) return;
@@ -53,7 +67,7 @@ namespace Kitbash
 
         private void OnGUI()
         {
-            if (_player == null) return;
+            if (!Visible || _player == null) return;
 
             if (_style == null)
             {
@@ -75,6 +89,18 @@ namespace Kitbash
 
             GUI.Label(new Rect(10f, 8f, 1700f, 24f), text, _style);
             GUI.Label(new Rect(10f, 28f, 1700f, 24f), _weaponInfo, _style);
+            GUI.Label(new Rect(620f, 28f, 400f, 24f), "GOLD " + _gold, _style);
+
+            if (!string.IsNullOrEmpty(_prompt))
+            {
+                var promptStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 18,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                promptStyle.normal.textColor = new Color(1f, 0.9f, 0.4f);
+                GUI.Label(new Rect(Screen.width * 0.5f - 300f, Screen.height - 96f, 600f, 30f), _prompt, promptStyle);
+            }
 
             if (_combat != null && _combat.Health != null && !_inLobby)
             {

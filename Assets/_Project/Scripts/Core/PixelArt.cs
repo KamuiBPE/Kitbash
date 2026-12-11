@@ -308,5 +308,56 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>32×32 宝箱：closed=false 时箱盖打开、内部发光。</summary>
+        public static Sprite ChestSprite(bool open)
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 wood = new Color32(0x8A, 0x5A, 0x2E, 0xFF);
+            Color32 woodDark = new Color32(0x5E, 0x3C, 0x1E, 0xFF);
+            Color32 gold = new Color32(0xE0, 0xC0, 0x50, 0xFF);
+            Color32 glow = new Color32(0xFF, 0xF0, 0xA0, 0xCC);
+
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                if (x < 4 || x > 27) return clear;
+
+                if (open)
+                {
+                    if (y >= 22 && y <= 27) return gold;                     // 掀开的盖
+                    if (y >= 12 && y <= 20 && x >= 8 && x <= 23) return glow; // 内部光
+                    if (y >= 5 && y <= 12 && x >= 4 && x <= 27) return wood;  // 箱体
+                    if (y == 5 || y == 12) return gold;
+                    return clear;
+                }
+
+                if (y >= 18 && y <= 26 && x >= 4 && x <= 27)               // 盖
+                {
+                    if (y == 18 || y == 26) return gold;
+                    return wood;
+                }
+                if (y >= 5 && y <= 18 && x >= 4 && x <= 27) return wood;   // 箱体
+                if (y == 5) return gold;
+                if (x == 15 && y >= 8 && y <= 17) return gold;             // 锁扣
+                if (y == 18) return woodDark;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>32×32 商人火堆与商品台占位。</summary>
+        public static Sprite CampfireSprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 log = new Color32(0x6E, 0x4A, 0x2A, 0xFF);
+            Color32 fire = new Color32(0xE8, 0x7A, 0x2E, 0xFF);
+            Color32 flame = new Color32(0xFF, 0xD0, 0x50, 0xFF);
+
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                if (y >= 3 && y <= 6 && (x >= 6 && x <= 14 || x >= 18 && x <= 26)) return log;
+                int cx = Mathf.Abs(x - 15);
+                if (y >= 7 && y <= 20 && cx <= (20 - y) / 1) return y > 15 ? flame : fire;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }
