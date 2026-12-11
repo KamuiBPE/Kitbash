@@ -144,10 +144,11 @@ namespace Kitbash.Enemies
         }
     }
 
-    /// <summary>第三层 Boss：500 血，追踪 + 范围砸地。</summary>
+    /// <summary>第三层 Boss：500 血，追踪 + 范围砸地 + 环形弹幕。</summary>
     public class BossBrain : EnemyBrain
     {
         private float _slamTimer = 3.5f;
+        private float _volleyTimer = 6f;
 
         protected override void Tick()
         {
@@ -159,6 +160,27 @@ namespace Kitbash.Enemies
             {
                 _slamTimer = 3.6f;
                 StartCoroutine(Slam());
+            }
+
+            _volleyTimer -= Time.deltaTime;
+            if (_volleyTimer <= 0f)
+            {
+                _volleyTimer = 7f;
+                StartCoroutine(Volley());
+            }
+        }
+
+        private IEnumerator Volley()
+        {
+            CombatVisuals.Ring(transform.position, new Color(0.9f, 0.4f, 0.9f, 0.9f));
+            yield return new WaitForSeconds(0.4f);
+            if (Health.IsDead) yield break;
+
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = i * 45f;
+                Vector2 dir = Quaternion.Euler(0f, 0f, angle) * Vector2.right;
+                ArrowProjectile.Spawn(transform.position, dir, 6f, 10, PlayerCombat);
             }
         }
 

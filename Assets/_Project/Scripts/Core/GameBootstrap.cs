@@ -115,6 +115,24 @@ namespace Kitbash
             {
                 StartCoroutine(LoadTest());
             }
+            if (HasArg("-loadingtest"))
+            {
+                StartCoroutine(LoadingTest());
+            }
+        }
+
+        private System.Collections.IEnumerator LoadingTest()
+        {
+            yield return new WaitForSecondsRealtime(0.3f);
+            StartNewGame();
+            yield return new WaitForSecondsRealtime(0.3f);
+            EnterDungeon();
+            yield return new WaitForSecondsRealtime(0.2f);
+            ShotUi("07_loading");
+            yield return new WaitForSecondsRealtime(0.9f);
+            ShotUi("08_dungeon_loaded");
+            yield return new WaitForSecondsRealtime(0.3f);
+            Application.Quit();
         }
 
         private System.Collections.IEnumerator LoadTest()
@@ -211,7 +229,12 @@ namespace Kitbash
             }
 
             // 加载动画期间屏蔽输入
-            if (_loading != null && _loading.IsShowing) return;
+            if (_loading != null && _loading.IsShowing)
+            {
+                if (_hud != null) _hud.Visible = false;
+                return;
+            }
+            if (_hud != null && _inventoryUI != null && !_inventoryUI.IsOpen) _hud.Visible = true;
 
             // 死亡：短暂停顿后回初始房复活
             if (_dying)

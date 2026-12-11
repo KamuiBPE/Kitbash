@@ -41,7 +41,7 @@ namespace Kitbash.World
             get
             {
                 if (IsGem) return GemName(Gem);
-                return string.Format("{0} {1}", Part.Weapon, Part.Slot);
+                return string.Format("{0}·{1}", WeaponText.Weapon(Part.Weapon), WeaponText.Slot(Part.Slot));
             }
         }
 
@@ -58,7 +58,7 @@ namespace Kitbash.World
                     case PartSlot.Rear: stat = "DEF +" + Part.StatValue + "%"; break;
                     default: stat = "ASPD +" + Part.StatValue + "%"; break;
                 }
-                return string.Format("{0} {1} | {2} | Sockets {3}/4", Part.Weapon, Part.Slot, stat, Part.SocketCount);
+                return string.Format("{0}·{1} | {2} | 宝石槽 {3}/4", WeaponText.Weapon(Part.Weapon), WeaponText.Slot(Part.Slot), stat, Part.SocketCount);
             }
         }
 
@@ -93,17 +93,8 @@ namespace Kitbash.World
 
         private static string GemName(GemType gem)
         {
-            switch (gem)
-            {
-                case GemType.Attack: return "Attack Gem";
-                case GemType.Defense: return "Defense Gem";
-                case GemType.Health: return "Health Gem";
-                case GemType.AttackSpeed: return "ASPD Gem";
-                case GemType.Lifesteal: return "Lifesteal Gem";
-                case GemType.Alchemy: return "Alchemy Gem";
-                case GemType.Chaos: return "Chaos Gem";
-                default: return "Purity Gem";
-            }
+            return WeaponText.Gem(gem);
         }
     }
 }
+

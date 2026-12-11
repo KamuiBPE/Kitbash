@@ -415,22 +415,12 @@ namespace Kitbash.UI
                 case PartSlot.Rear: stat = "防御 +" + part.StatValue + "%"; break;
                 default: stat = "攻速 +" + part.StatValue + "%"; break;
             }
-            return string.Format("{0} {1} | {2} | 宝石槽 {3}/4", part.Weapon, part.Slot, stat, part.SocketCount);
+            return string.Format("{0}·{1} | {2} | 宝石槽 {3}/4", WeaponText.Weapon(part.Weapon), WeaponText.Slot(part.Slot), stat, part.SocketCount);
         }
 
         private static string GemName(GemType gem)
         {
-            switch (gem)
-            {
-                case GemType.Attack: return "攻击宝石（攻击 +3）";
-                case GemType.Defense: return "防御宝石（防御 +10%）";
-                case GemType.Health: return "生命宝石（生命 +10）";
-                case GemType.AttackSpeed: return "攻速宝石（攻速 +15%）";
-                case GemType.Lifesteal: return "吸血宝石（吸血 +10%）";
-                case GemType.Alchemy: return "炼金宝石（每只怪 +5 金币）";
-                case GemType.Chaos: return "混沌宝石（每个不同武器类型 +2 攻击）";
-                default: return "精纯宝石（每个同类型部件 +2 攻击）";
-            }
+            return WeaponText.Gem(gem);
         }
 
         private void DrawCell(Rect r, bool filled)
@@ -539,5 +529,6 @@ namespace Kitbash.UI
         }
     }
 }
+
 
 

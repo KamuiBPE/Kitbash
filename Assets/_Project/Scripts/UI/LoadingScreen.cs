@@ -6,7 +6,8 @@ using Kitbash.UI;
 
 namespace Kitbash.UI
 {
-    /// <summary>白屏加载条。</summary>
+    /// <summary>白屏加载条。放在较高的执行顺序，保证盖在 HUD 之上。</summary>
+    [DefaultExecutionOrder(1000)]
     public class LoadingScreen : MonoBehaviour
     {
         public bool IsShowing { get; private set; }
