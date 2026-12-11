@@ -8,6 +8,7 @@ using Kitbash.UI;
 using Kitbash.Weapons;
 using Kitbash.Combat;
 using Kitbash.World;
+using Kitbash.Enemies;
 
 namespace Kitbash
 {
@@ -56,12 +57,17 @@ namespace Kitbash
             Shot("04_dungeon_weapon");
             yield return null;
 
-            // 5) 出生房内移动
-            _player.SetTestInput(Vector2.right);
-            yield return new WaitForSeconds(0.8f);
-            _player.SetTestInput(Vector2.zero);
-            Shot("05_room");
-            yield return null;
+            // 5) 进入一间小怪房，验证房间激活
+            var enemyRoom = Object.FindObjectOfType<EnemyRoom>();
+            if (enemyRoom != null)
+            {
+                _player.transform.position = enemyRoom.Rect.center;
+                yield return new WaitForSeconds(0.8f);
+                Shot("05_enemies");
+                yield return null;
+                Debug.Log(string.Format("[AutoTest] enemy room activated={0} count={1}",
+                    enemyRoom.Activated, enemyRoom.Enemies.Count));
+            }
 
             // 6) 战斗：传送到木桩旁，普攻三连 + 技能二（圣剑）
             var targets = CombatTarget.All;
@@ -259,6 +265,20 @@ namespace Kitbash
                 yield return new WaitForSeconds(0.4f);
                 Shot("21_boss_near");
                 yield return null;
+
+                // 22) 进入 Boss 房开战
+                _player.transform.position = bossRoom.Center + new Vector2(0f, -2f);
+                yield return new WaitForSeconds(0.7f);
+                Shot("22_boss_fight");
+                yield return null;
+
+                // 23) 击败 Boss → 胜利弹窗
+                if (_boot.BossHealth != null) _boot.BossHealth.Take(99999);
+                yield return new WaitForSecondsRealtime(0.4f);
+                Shot("23_victory");
+                yield return null;
+                if (_boot.VictoryDialog != null) _boot.VictoryDialog.ContinueGame();
+                yield return new WaitForSecondsRealtime(0.3f);
             }
 
             Debug.Log("[AutoTest] done, screenshots saved");

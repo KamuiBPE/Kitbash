@@ -19,6 +19,8 @@ namespace Kitbash
         private string _weaponInfo = "Weapon: Sword | ATK 5 | HP 20 | DEF 0% | ASPD 100%";
         private int _gold;
         private string _prompt = string.Empty;
+        private Health _bossHealth;
+        private bool _dying;
         /// <summary>背包等全屏界面打开时隐藏 HUD，避免文字叠在一起。</summary>
         public bool Visible = true;
 
@@ -50,6 +52,16 @@ namespace Kitbash
         public void SetPrompt(string prompt)
         {
             _prompt = prompt;
+        }
+
+        public void SetBoss(Health boss)
+        {
+            _bossHealth = boss;
+        }
+
+        public void SetDying(bool dying)
+        {
+            _dying = dying;
         }
 
         public void SetWeapon(WeaponRuntime weapon, WeaponType type)
@@ -128,6 +140,27 @@ namespace Kitbash
                     var bar = new Rect(sp.x - 32f, Screen.height - sp.y, 64f, 10f);
                     DrawBar(bar, _combat.ChargeRatio, new Color(1f, 0.85f, 0.3f), "");
                 }
+
+                // Boss 血条（9.3）：只在 Boss 战出现
+                if (_bossHealth != null && !_bossHealth.IsDead)
+                {
+                    var bossBar = new Rect(Screen.width * 0.5f - 300f, 24f, 600f, 22f);
+                    DrawBar(bossBar, _bossHealth.Current / (float)_bossHealth.Max,
+                        new Color(0.85f, 0.15f, 0.15f),
+                        string.Format("BOSS {0} / {1}", _bossHealth.Current, _bossHealth.Max));
+                }
+            }
+
+            if (_dying)
+            {
+                var style = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 44,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                style.normal.textColor = new Color(1f, 0.25f, 0.25f);
+                GUI.Label(new Rect(0f, Screen.height * 0.5f - 40f, Screen.width, 80f), "YOU DIED", style);
             }
         }
 

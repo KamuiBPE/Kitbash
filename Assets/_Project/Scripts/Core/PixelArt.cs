@@ -373,5 +373,74 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>32×32 小怪：0 近战、1 持盾、2 投弹、3 弓箭（占位美术）。</summary>
+        public static Sprite EnemySprite(int kind)
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 body;
+            switch (kind)
+            {
+                case 1: body = new Color32(0x5A, 0x62, 0x78, 0xFF); break;
+                case 2: body = new Color32(0x6E, 0x48, 0x9A, 0xFF); break;
+                case 3: body = new Color32(0x3E, 0x7A, 0x4E, 0xFF); break;
+                default: body = new Color32(0x8E, 0x32, 0x32, 0xFF); break;
+            }
+            Color32 dark = new Color32(0x2A, 0x2A, 0x33, 0xFF);
+            Color32 eye = new Color32(0xFF, 0xD0, 0x50, 0xFF);
+            Color32 steel = new Color32(0xB8, 0xBE, 0xC8, 0xFF);
+            Color32 wood = new Color32(0x6B, 0x4A, 0x2F, 0xFF);
+
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                // 腿
+                if (y <= 5 && (x >= 10 && x <= 13 || x >= 18 && x <= 21)) return dark;
+                // 躯干
+                if (y >= 6 && y <= 19 && x >= 9 && x <= 22) return body;
+                // 头
+                if (y >= 20 && y <= 27 && x >= 11 && x <= 20)
+                {
+                    if (y == 24 && (x == 13 || x == 18)) return eye;
+                    return body;
+                }
+                // 持盾：左手大盾
+                if (kind == 1 && x >= 3 && x <= 9 && y >= 8 && y <= 22) return steel;
+                // 弓箭：右手弓
+                if (kind == 3 && x >= 24 && x <= 26 && y >= 10 && y <= 22) return wood;
+                // 投弹：右手炸弹
+                if (kind == 2 && x >= 23 && x <= 27 && y >= 12 && y <= 16)
+                {
+                    int cx = Mathf.Abs(x - 25);
+                    int cy = Mathf.Abs(y - 14);
+                    return cx + cy <= 2 ? dark : clear;
+                }
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>64×64 Boss 占位：红黑恶魔 + 金色眼睛。</summary>
+        public static Sprite BossSpriteBig()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 body = new Color32(0x9A, 0x24, 0x24, 0xFF);
+            Color32 dark = new Color32(0x5A, 0x14, 0x14, 0xFF);
+            Color32 horn = new Color32(0x2A, 0x1A, 0x1A, 0xFF);
+            Color32 eye = new Color32(0xFF, 0xD0, 0x40, 0xFF);
+
+            return MakeSprite(64, 64, (x, y) =>
+            {
+                int cx = Mathf.Abs(x - 31);
+                int cy = Mathf.Abs(y - 30);
+                if (cx + cy > 30) return clear;
+                if (cx + cy > 26) return dark;
+
+                // 角
+                if (y >= 48 && y <= 60 && (cx >= 18 && cx <= 22)) return horn;
+                // 眼睛
+                if (y >= 38 && y <= 41 && cx >= 6 && cx <= 12) return eye;
+                // 嘴
+                if (y >= 22 && y <= 24 && cx <= 10) return dark;
+                return body;
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }

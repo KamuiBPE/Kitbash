@@ -5,6 +5,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Kitbash.Weapons;
+using Kitbash.Enemies;
 
 namespace Kitbash.Combat
 {
@@ -309,6 +310,12 @@ namespace Kitbash.Combat
             int damage = DamageMath.DamageTaken(rawDamage, DefensePercent);
             Health.Take(damage);
             _invulnUntil = Time.time + 0.3f;
+
+            if (Health.IsDead && GameBootstrap.Instance != null)
+            {
+                GameBootstrap.Instance.OnPlayerDied();
+            }
+
             StartCoroutine(Flash());
         }
 
@@ -353,6 +360,14 @@ namespace Kitbash.Combat
                 var target = snapshot[i];
                 if (target == null || target.Health == null || target.Health.IsDead) continue;
                 if (!filter(target)) continue;
+
+                // 持盾怪正面格挡：伤害归零，不吸血不回技力
+                var blocker = target.GetComponent<IBlocksAttack>();
+                if (blocker != null && blocker.BlocksFrom(transform.position))
+                {
+                    CombatVisuals.Ring(target.transform.position, new Color(0.7f, 0.8f, 1f, 0.9f));
+                    continue;
+                }
 
                 bool wasDead = target.Health.IsDead;
                 target.Hurt(damage, new Color(1f, 0.4f, 0.4f, 1f));

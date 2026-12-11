@@ -9,6 +9,7 @@ using Kitbash.Weapons;
 using Kitbash.Combat;
 using Kitbash.Loot;
 using Kitbash.World;
+using Kitbash.Enemies;
 
 namespace Kitbash
 {
@@ -47,6 +48,11 @@ namespace Kitbash
         private Health _playerHealth;
         private PlayerCombat _combat;
         private ShopDialogUI _shopDialog;
+        private VictoryDialogUI _victoryDialog;
+        private BossBrain _boss;
+        private Health _bossHealth;
+        private bool _dying;
+        private float _deathTimer;
         private readonly System.Collections.Generic.List<ShopItem> _shopItems = new System.Collections.Generic.List<ShopItem>();
         private readonly System.Random _debugRng = new System.Random(20261211);
         private System.Random _lootRng = new System.Random(1);
@@ -67,6 +73,7 @@ namespace Kitbash
             SetupWeapon();
             SetupInventory();
             _shopDialog = gameObject.AddComponent<ShopDialogUI>();
+            _victoryDialog = gameObject.AddComponent<VictoryDialogUI>();
 
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
@@ -79,8 +86,17 @@ namespace Kitbash
         {
             if (_player == null) return;
 
-            // 购买对话框打开时暂停，其他输入不响应
+            // 死亡：短暂停顿后回初始房复活
+            if (_dying)
+            {
+                _deathTimer -= Time.deltaTime;
+                if (_deathTimer <= 0f) ReviveAtLobby();
+                return;
+            }
+
+            // 购买对话框 / 胜利弹窗打开时暂停
             if (_shopDialog != null && _shopDialog.IsOpen) return;
+            if (_victoryDialog != null && _victoryDialog.IsOpen) return;
 
             // 商人房内允许出售
             UpdateSellState();
@@ -358,6 +374,159 @@ namespace Kitbash
             Debug.Log("[Shop] sold " + (isGem ? "gem" : "part") + " for " + price);
         }
 
+        /// <summary>每层按房间类型生成小怪与 Boss（10.2：先生成、进房才激活）。</summary>
+        private void SpawnEnemies(RoomGraph graph)
+        {
+            _boss = null;
+            _bossHealth = null;
+            if (_hud != null) _hud.SetBoss(null);
+
+            int hp = _layer <= 1 ? 20 : (_layer == 2 ? 30 : 40);
+            int damage = _layer <= 1 ? 5 : (_layer == 2 ? 8 : 11);
+            int perRoom = _layer <= 1 ? _lootRng.Next(8, 13) : (_layer == 2 ? _lootRng.Next(12, 17) : _lootRng.Next(16, 21));
+
+            for (int r = 0; r < graph.Rooms.Count; r++)
+            {
+                var room = graph.Rooms[r];
+                if (room.Type != RoomType.Monster && room.Type != RoomType.Boss) continue;
+
+                var roomGo = new GameObject("EnemyRoom_" + room.Id);
+                roomGo.transform.SetParent(_levelRoot, false);
+                roomGo.transform.position = room.Center;
+                var enemyRoom = roomGo.AddComponent<EnemyRoom>();
+
+                var list = new System.Collections.Generic.List<EnemyBrain>();
+
+                if (room.Type == RoomType.Boss)
+                {
+                    var boss = CreateBoss(room.Center, 500, 15);
+                    boss.Room = enemyRoom;
+                    list.Add(boss);
+                    _boss = boss;
+                    _bossHealth = boss.Health;
+                    _bossHealth.OnDied += OnBossDefeated;
+                    if (_hud != null) _hud.SetBoss(_bossHealth);
+                }
+                else
+                {
+                    Rect rect = room.WorldRect;
+                    for (int i = 0; i < perRoom; i++)
+                    {
+                        Vector2 pos = new Vector2(
+                            Random.Range(rect.xMin + 2f, rect.xMax - 2f),
+                            Random.Range(rect.yMin + 2f, rect.yMax - 2f));
+                        var enemy = CreateEnemy(i % 4, pos, hp, damage);
+                        enemy.Room = enemyRoom;
+                        list.Add(enemy);
+                    }
+                }
+
+                enemyRoom.Setup(room.WorldRect, list, _player.transform, _combat);
+            }
+        }
+
+        private EnemyBrain CreateEnemy(int kind, Vector2 position, int hp, int damage)
+        {
+            var go = new GameObject("Enemy_" + kind);
+            go.transform.SetParent(_levelRoot, false);
+            go.transform.position = position;
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = PixelArt.EnemySprite(kind);
+            sr.sortingOrder = 9;
+
+            var health = go.AddComponent<Health>();
+            health.Configure(hp, true);
+
+            go.AddComponent<CombatTarget>();
+
+            EnemyBrain brain;
+            switch (kind)
+            {
+                case 1: brain = go.AddComponent<ShieldEnemy>(); break;
+                case 2: brain = go.AddComponent<BomberEnemy>(); break;
+                case 3: brain = go.AddComponent<ArcherEnemy>(); break;
+                default: brain = go.AddComponent<MeleeEnemy>(); break;
+            }
+            brain.AttackDamage = damage;
+            brain.MoveSpeed = 1.6f + _layer * 0.15f;
+
+            var loot = go.AddComponent<LootOnDeath>();
+            loot.Layer = _layer;
+            loot.Weapon = _weapon;
+            return brain;
+        }
+
+        private BossBrain CreateBoss(Vector2 position, int hp, int damage)
+        {
+            var go = new GameObject("Boss");
+            go.transform.SetParent(_levelRoot, false);
+            go.transform.position = position;
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = PixelArt.BossSpriteBig();
+            sr.sortingOrder = 9;
+
+            var health = go.AddComponent<Health>();
+            health.Configure(hp, true);
+            go.AddComponent<CombatTarget>();
+
+            var brain = go.AddComponent<BossBrain>();
+            brain.AttackDamage = damage;
+            brain.MoveSpeed = 1.2f;
+
+            var loot = go.AddComponent<LootOnDeath>();
+            loot.Layer = _layer;
+            loot.Weapon = _weapon;
+            return brain;
+        }
+
+        private void OnBossDefeated()
+        {
+            if (_victoryDialog != null) _victoryDialog.Open(this);
+        }
+
+        /// <summary>Boss 战后“继续游玩”：回初始房重生。</summary>
+        public void ContinueAfterBoss()
+        {
+            EnterLobby();
+        }
+
+        /// <summary>Boss 战后“返回主菜单”：当前用重开一局代替。</summary>
+        public void RestartToLobby()
+        {
+            StartRun();
+            EnterLobby();
+        }
+
+        /// <summary>Boss 血量（测试用）。</summary>
+        public Health BossHealth => _bossHealth;
+
+        /// <summary>玩家死亡：停止控制，1.5 秒后回初始房复活。</summary>
+        public void OnPlayerDied()
+        {
+            if (_dying) return;
+            _dying = true;
+            _deathTimer = 1.5f;
+            if (_player != null) _player.enabled = false;
+            if (_combat != null) _combat.enabled = false;
+            if (_hud != null) _hud.SetDying(true);
+            Debug.Log("[Combat] player died");
+        }
+
+        private void ReviveAtLobby()
+        {
+            _dying = false;
+            if (_player != null) _player.enabled = true;
+            if (_combat != null) _combat.enabled = true;
+            if (_hud != null) _hud.SetDying(false);
+            EnterLobby();
+            _combat.SetWeapon(_weapon);
+        }
+
+        /// <summary>胜利弹窗（测试用）。</summary>
+        public VictoryDialogUI VictoryDialog => _victoryDialog;
+
         /// <summary>金币入账。</summary>
         public void AddGold(int amount)
         {
@@ -545,6 +714,7 @@ namespace Kitbash
             _portal = built.Portal;
 
             SpawnRoomObjects(_graph);
+            SpawnEnemies(_graph);
 
             _player.transform.position = _graph.Get(_graph.SpawnId).Center;
 
