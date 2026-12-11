@@ -101,5 +101,88 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>32×32 墙体砖：深灰石墙 + 顶部高光，和地板区分开。</summary>
+        public static Sprite WallTile()
+        {
+            Color32 body = new Color32(0x3A, 0x3F, 0x4B, 0xFF);
+            Color32 top = new Color32(0x4A, 0x50, 0x60, 0xFF);
+            Color32 mortar = new Color32(0x2B, 0x2F, 0x38, 0xFF);
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                if (y >= 30) return top;
+                if (y == 0 || x == 0) return mortar;
+                if (y == 16 && (x % 16) != 0) return mortar;
+                if ((y < 16 && x == 16) || (y > 16 && x == 8)) return mortar;
+                return body;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>16×16 出口传送门：青色菱形，中间一点亮光。</summary>
+        public static Sprite PortalSprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 edge = new Color32(0x2A, 0xC8, 0xD8, 0xFF);
+            Color32 core = new Color32(0xB8, 0xF4, 0xFA, 0xFF);
+            return MakeSprite(16, 16, (x, y) =>
+            {
+                int dx = Mathf.Abs(x - 7);
+                int dy = Mathf.Abs(y - 7);
+                if (dx + dy <= 6 && dx + dy >= 4) return edge;
+                if (dx + dy <= 2) return core;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>32×32 Boss 占位：红色恶魔轮廓，仅用于 M2 验证房间类型。</summary>
+        public static Sprite BossSprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 body = new Color32(0xB0, 0x30, 0x2F, 0xFF);
+            Color32 dark = new Color32(0x6E, 0x1C, 0x1C, 0xFF);
+            Color32 eye = new Color32(0xFF, 0xE0, 0x60, 0xFF);
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                int dx = Mathf.Abs(x - 15);
+                int dy = Mathf.Abs(y - 14);
+                if (dx + dy > 13) return clear;
+                if (dx + dy > 10) return dark;
+                if (y >= 20 && dx <= 6) return body;
+                if (y >= 17 && y <= 19 && (dx == 8 || dx == 9)) return body; // 角
+                if (y >= 16 && y <= 18 && (x == 12 || x == 19)) return eye;
+                return body;
+            }, new Vector2(0.5f, 0.5f));
+        }
+        /// <summary>32×32 武器架图标：0 骑士剑、1 长枪、2 巨斧，M2 仅用于初始房展示。</summary>
+        public static Sprite WeaponIcon(int type)
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 steel = new Color32(0xC8, 0xCD, 0xD6, 0xFF);
+            Color32 darkSteel = new Color32(0x87, 0x8E, 0x9B, 0xFF);
+            Color32 handle = new Color32(0x6B, 0x4A, 0x2F, 0xFF);
+            Color32 gold = new Color32(0xD9, 0xB3, 0x4A, 0xFF);
+
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                switch (type)
+                {
+                    case 0: // 骑士剑
+                        if (y >= 10 && y <= 28 && x >= 15 && x <= 16) return steel;
+                        if (y >= 26 && y <= 29 && (x == 14 || x == 17)) return darkSteel;
+                        if (y >= 8 && y <= 9 && x >= 11 && x <= 20) return gold;
+                        if (y >= 3 && y <= 7 && x >= 14 && x <= 17) return handle;
+                        return clear;
+                    case 1: // 长枪
+                        if (y >= 2 && y <= 28 && x >= 15 && x <= 16) return handle;
+                        if (y >= 26 && y <= 31 && x >= 14 && x <= 17) return steel;
+                        if (y >= 24 && y <= 25 && x >= 13 && x <= 18) return darkSteel;
+                        return clear;
+                    default: // 巨斧
+                        if (y >= 2 && y <= 28 && x >= 15 && x <= 16) return handle;
+                        if (y >= 17 && y <= 27 && x >= 7 && x <= 14) return steel;
+                        if (y >= 17 && y <= 18 && x >= 7 && x <= 14) return darkSteel;
+                        return clear;
+                }
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }

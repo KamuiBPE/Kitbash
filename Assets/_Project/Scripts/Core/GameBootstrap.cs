@@ -1,53 +1,169 @@
 // GameBootstrap.cs
-// 作用：M1 的场景自举——运行时用代码搭出相机、全局 2D 光、地板、墙体/柱子、玩家和调试 HUD。
-// 技巧：不依赖手工摆场景，所有对象由代码生成，保证 Agent 构建的结果可复现；灯光用 Light2D 全局光，避免 URP 2D 场景全黑。
+// 作用：M2 的运行入口——搭相机/灯光/玩家，然后按层生成地图、放置传送门、驱动层间切换。
+// 技巧：场景仍然只有一个 Bootstrap 物体，地图全部由 RoomGraph + LevelBuilder 在运行时生成，结果可复现。
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using Kitbash.Map;
+using Kitbash.UI;
 
 namespace Kitbash
 {
-    /// <summary>
-    /// 挂在 Main 场景唯一的 Bootstrap 物体上，负责搭建测试场地。
-    /// 后续 M2 起会在此基础上换成“房间/层”的生成器，但相机与玩家构建方式保留。
-    /// </summary>
+    /// <summary>游戏入口与层流程。</summary>
     public class GameBootstrap : MonoBehaviour
     {
-        [Header("测试场地尺寸（单位 = 32px 砖块）")]
-        public int floorWidth = 48;
-        public int floorHeight = 27;
+        [Header("调试")]
+        [Tooltip("勾选后使用固定种子，方便复现同一张地图")]
+        public bool useFixedSeed;
+        public int fixedSeed = 20261211;
 
         private Camera _camera;
         private PlayerController _player;
+        private MinimapUI _minimap;
+        private HudDebug _hud;
+
+        private Transform _levelRoot;
+        private Transform _portal;
+        private RoomGraph _graph;
+
+        private Transform _lobbyRoot;
+        private Transform _lobbyPortal;
+        private Vector3 _lobbySpawn;
+        private bool _inLobby = true;
+
+        private int _seed;
+        private int _layer = 1;
+        private bool _merchantSeen;
+        private bool _chestSeen;
 
         private void Awake()
         {
-            // 固定 60 帧，手感更稳定；像素画面本身不需要高帧率
             Application.targetFrameRate = 60;
 
             BuildCameraAndLight();
-            BuildFloor();
-            BuildWalls();
-            BuildPillars();
             BuildPlayer();
             BuildHud();
+
+            _minimap = gameObject.AddComponent<MinimapUI>();
+            _minimap.Player = _player;
+
+            EnterLobby();
             TryStartAutoTest();
         }
 
-        /// <summary>命令行带 -autotest 时启动无人值守冒烟测试（构建产物验收用）。</summary>
-        private void TryStartAutoTest()
+        private void Update()
         {
-            string[] args = System.Environment.GetCommandLineArgs();
-            for (int i = 0; i < args.Length; i++)
+            if (_player == null) return;
+
+            // 初始房：走到入口门旁按 F 进入地牢
+            if (_inLobby)
             {
-                if (args[i] != "-autotest") continue;
-                var tester = gameObject.AddComponent<AutoTestRunner>();
-                tester.Bind(_player);
-                Debug.Log("[Kitbash] autotest mode enabled");
-                break;
+                if (_lobbyPortal == null) return;
+                if (Vector2.Distance(_player.transform.position, _lobbyPortal.position) > 1.4f) return;
+                if (Input.GetKeyDown(KeyCode.F)) EnterDungeon();
+                return;
             }
+
+            // 地牢内：站在出口传送门旁按 F 进入下一层
+            if (_portal == null) return;
+            if (Vector2.Distance(_player.transform.position, _portal.position) > 1.3f) return;
+            if (Input.GetKeyDown(KeyCode.F)) NextLayer();
         }
 
-        /// <summary>正交相机 + URP 像素完美相机 + 全局 2D 光 + 跟随脚本。</summary>
+        /// <summary>进入初始房（大厅）：建筑一次后常驻，进入地牢时隐藏。</summary>
+        private void EnterLobby()
+        {
+            if (_lobbyRoot == null)
+            {
+                LevelBuilder.BuiltLobby lobby = LevelBuilder.BuildLobby(transform);
+                _lobbyRoot = lobby.Root;
+                _lobbyPortal = lobby.Portal;
+                _lobbySpawn = lobby.Spawn;
+            }
+
+            _lobbyRoot.gameObject.SetActive(true);
+            _inLobby = true;
+            _player.transform.position = _lobbySpawn;
+            _minimap.Visible = false;
+            _hud.SetLobby(true);
+        }
+
+        /// <summary>从初始房进入第一层。</summary>
+        public void EnterDungeon()
+        {
+            _inLobby = false;
+            if (_lobbyRoot != null) _lobbyRoot.gameObject.SetActive(false);
+            _minimap.Visible = true;
+            _hud.SetLobby(false);
+            StartRun();
+        }
+
+        /// <summary>新开一局：随机种子、回到第一层。</summary>
+        public void StartRun()
+        {
+            _seed = useFixedSeed ? fixedSeed : System.Environment.TickCount;
+            _layer = 1;
+            _merchantSeen = false;
+            _chestSeen = false;
+            LoadLayer();
+        }
+
+        /// <summary>生成当前层的地图，把玩家放到出生点，重置小地图。</summary>
+        private void LoadLayer()
+        {
+            if (_levelRoot != null) Destroy(_levelRoot.gameObject);
+
+            _graph = MapGenerator.Generate(_layer, _seed, _merchantSeen, _chestSeen);
+            LevelBuilder.BuiltLevel built = LevelBuilder.Build(_graph, transform);
+            _levelRoot = built.Root;
+            _portal = built.Portal;
+
+            _player.transform.position = _graph.Get(_graph.SpawnId).Center;
+
+            _minimap.SetGraph(_graph);
+            _hud.SetInfo(_layer, _seed, _graph);
+
+            Debug.Log(string.Format("[Map] layer={0} seed={1} rooms={2} boss={3}",
+                _layer, _seed, _graph.Rooms.Count, _graph.BossId));
+        }
+
+        /// <summary>进入下一层；第三层打完回到第一层并换种子（完整流程在 M6 接 Boss）。</summary>
+        public void NextLayer()
+        {
+            _merchantSeen |= HasType(RoomType.Merchant);
+            _chestSeen |= HasType(RoomType.Chest);
+
+            _layer++;
+            if (_layer > 3)
+            {
+                _seed = System.Environment.TickCount;
+                _layer = 1;
+                _merchantSeen = false;
+                _chestSeen = false;
+            }
+            LoadLayer();
+        }
+
+        private bool HasType(RoomType type)
+        {
+            for (int i = 0; i < _graph.Rooms.Count; i++)
+            {
+                if (_graph.Rooms[i].Type == type) return true;
+            }
+            return false;
+        }
+
+        /// <summary>当前层地图（自动化测试与调试使用）。</summary>
+        public RoomGraph Graph => _graph;
+
+        /// <summary>调试/测试：直接跳到指定层（不结算跨层状态）。</summary>
+        public void DebugLoadLayer(int layer)
+        {
+            _layer = Mathf.Clamp(layer, 1, 3);
+            LoadLayer();
+        }
+
+        // ---------------- 构建 ----------------
+
         private void BuildCameraAndLight()
         {
             var camGo = new GameObject("MainCamera");
@@ -55,7 +171,6 @@ namespace Kitbash
 
             var cam = camGo.AddComponent<Camera>();
             cam.orthographic = true;
-            // 640×360 参考分辨率、PPU 32 → 半高 = 360 / 2 / 32 = 5.625
             cam.orthographicSize = 360f / 2f / PixelArt.PPU;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color32(10, 10, 14, 255);
@@ -63,7 +178,6 @@ namespace Kitbash
             cam.farClipPlane = 100f;
             camGo.transform.position = new Vector3(0f, 0f, -10f);
 
-            // 像素完美：内部先渲染 640×360，再整数倍放大到窗口
             var ppc = camGo.AddComponent<PixelPerfectCamera>();
             ppc.assetsPPU = (int)PixelArt.PPU;
             ppc.refResolutionX = 640;
@@ -74,10 +188,8 @@ namespace Kitbash
 
             var follow = camGo.AddComponent<FollowCamera>();
             follow.depth = -10f;
-
             _camera = cam;
 
-            // URP 2D Renderer 默认使用受光材质，没有 Light2D 会全黑；这里放一盏全局光
             var lightGo = new GameObject("GlobalLight2D");
             lightGo.transform.SetParent(transform, false);
             var light = lightGo.AddComponent<Light2D>();
@@ -86,73 +198,9 @@ namespace Kitbash
             light.intensity = 1f;
         }
 
-        /// <summary>用一张 32×32 地板砖平铺出测试场地。</summary>
-        private void BuildFloor()
-        {
-            var go = new GameObject("Floor");
-            go.transform.SetParent(transform, false);
-
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.FloorTile();
-            sr.drawMode = SpriteDrawMode.Tiled;
-            sr.tileMode = SpriteTileMode.Continuous;
-            sr.size = new Vector2(floorWidth, floorHeight);
-            sr.sortingOrder = -100;
-        }
-
-        /// <summary>四边各一面隐形墙，防止玩家走出测试场地。</summary>
-        private void BuildWalls()
-        {
-            float halfW = floorWidth * 0.5f;
-            float halfH = floorHeight * 0.5f;
-
-            CreateWall("WallTop", new Vector2(0f, halfH + 0.5f), new Vector2(floorWidth + 2f, 1f));
-            CreateWall("WallBottom", new Vector2(0f, -halfH - 0.5f), new Vector2(floorWidth + 2f, 1f));
-            CreateWall("WallLeft", new Vector2(-halfW - 0.5f, 0f), new Vector2(1f, floorHeight + 2f));
-            CreateWall("WallRight", new Vector2(halfW + 0.5f, 0f), new Vector2(1f, floorHeight + 2f));
-        }
-
-        private void CreateWall(string name, Vector2 position, Vector2 size)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
-            go.transform.position = position;
-
-            var col = go.AddComponent<BoxCollider2D>();
-            col.size = size;
-        }
-
-        /// <summary>放四根柱子，用来观察遮挡顺序、碰撞和相机滚动的像素稳定性。</summary>
-        private void BuildPillars()
-        {
-            Vector2[] positions =
-            {
-                new Vector2(-8f, 5f),
-                new Vector2(8f, 5f),
-                new Vector2(-8f, -5f),
-                new Vector2(8f, -5f)
-            };
-
-            for (int i = 0; i < positions.Length; i++)
-            {
-                var go = new GameObject("Pillar" + i);
-                go.transform.SetParent(transform, false);
-                go.transform.position = positions[i];
-
-                var sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = PixelArt.PillarTile();
-                sr.sortingOrder = 5;
-
-                var col = go.AddComponent<BoxCollider2D>();
-                col.size = Vector2.one;
-            }
-        }
-
-        /// <summary>玩家：动态刚体 + 圆形碰撞 + 控制器；相机跟随目标在生成后绑定。</summary>
         private void BuildPlayer()
         {
             var go = new GameObject("Player");
-            go.transform.position = Vector3.zero;
 
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sortingOrder = 10;
@@ -172,14 +220,25 @@ namespace Kitbash
             if (follow != null) follow.target = go.transform;
         }
 
-        /// <summary>M1 调试 HUD：显示移动/闪避/无敌状态，正式 UI 在 M7 替换。</summary>
         private void BuildHud()
         {
-            var hud = gameObject.AddComponent<HudDebug>();
-            hud.Bind(_player);
+            _hud = gameObject.AddComponent<HudDebug>();
+            _hud.Bind(_player);
 
-            // F12 截图，方便验收像素完美与美术效果
             gameObject.AddComponent<ScreenshotHotkey>();
+        }
+
+        private void TryStartAutoTest()
+        {
+            string[] args = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] != "-autotest") continue;
+                var tester = gameObject.AddComponent<AutoTestRunner>();
+                tester.Bind(_player, this, _minimap);
+                Debug.Log("[Kitbash] autotest mode enabled");
+                break;
+            }
         }
     }
 }

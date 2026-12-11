@@ -1,59 +1,107 @@
 // AutoTestRunner.cs
-// 作用：命令行 -autotest 启动时自动跑一遍“静止→移动→朝向切换→闪避”并截图，用于无人值守验收。
-// 技巧：通过 PlayerController 的测试注入接口驱动，不依赖窗口焦点和真实键鼠，保证截图可比对、结果可复现。
+// 作用：-autotest 启动时自动跑“初始房→进入地牢→移动→大地图→下一层→门洞→Boss 符号”并截图，用于无人值守验收。
+// 技巧：通过玩家/地图的测试接口驱动，不依赖窗口焦点；截图落在游戏根目录 Screenshots/。
 using System.Collections;
 using System.IO;
 using UnityEngine;
+using Kitbash.UI;
 
 namespace Kitbash
 {
-    /// <summary>自动化冒烟测试：截图落在游戏根目录 Screenshots/，结束后自动退出。</summary>
+    /// <summary>自动化冒烟测试：结束后自动退出。</summary>
     public class AutoTestRunner : MonoBehaviour
     {
         private PlayerController _player;
+        private GameBootstrap _boot;
+        private MinimapUI _map;
 
-        public void Bind(PlayerController player)
+        public void Bind(PlayerController player, GameBootstrap boot, MinimapUI map)
         {
             _player = player;
+            _boot = boot;
+            _map = map;
         }
 
         private void Start()
         {
-            if (_player == null) return;
+            if (_player == null || _boot == null || _map == null) return;
             StartCoroutine(Run());
         }
 
         private IEnumerator Run()
         {
-            // 等一帧渲染稳定后再截第一张
+            // 1) 初始房
             yield return new WaitForSeconds(0.8f);
-            Shot("01_start");
-            yield return new WaitForSeconds(0.4f);
+            Shot("01_lobby");
+            yield return null;
 
-            // 朝右上方移动：应显示背面、贴图水平翻转
-            Vector2 startPos = _player.transform.position;
-            _player.SetTestAimWorld(startPos + new Vector2(6f, 6f));
+            // 2) 进入地牢第一层
+            _boot.EnterDungeon();
+            yield return new WaitForSeconds(0.6f);
+            Shot("02_spawn");
+            yield return null;
+
+            // 3) 出生房内移动
             _player.SetTestInput(Vector2.right);
-            yield return new WaitForSeconds(1.0f);
-            Shot("02_move_right_back");
-
-            // 朝左下方 + 闪避：应显示正面朝左，HUD 无敌为 YES
-            _player.SetTestAimWorld((Vector2)_player.transform.position + new Vector2(-6f, -6f));
-            _player.TryDodge();
-            yield return new WaitForSeconds(0.2f);
-            Shot("03_dodge");
-
-            // 停稳后再截一张，用于比对位移与最终状态
-            yield return new WaitForSeconds(1.0f);
+            yield return new WaitForSeconds(0.8f);
             _player.SetTestInput(Vector2.zero);
+            Shot("03_room");
+            yield return null;
             yield return new WaitForSeconds(0.3f);
-            Shot("04_settle");
 
-            Vector3 endPos = _player.transform.position;
-            Debug.Log(string.Format(
-                "[AutoTest] start={0} end={1} deltaX={2:F3} charges={3}",
-                startPos, endPos, endPos.x - startPos.x, _player.DodgeCharges));
+            // 4) 大地图（截图在帧末完成，必须先等一帧再关闭）
+            _map.SetBigMap(true);
+            yield return new WaitForSeconds(0.3f);
+            Shot("04_bigmap");
+            yield return null;
+            _map.SetBigMap(false);
+            yield return new WaitForSeconds(0.3f);
 
+            // 5) 下一层
+            _boot.NextLayer();
+            yield return new WaitForSeconds(0.6f);
+            Shot("05_layer2");
+            yield return null;
+
+            // 6) 门洞通行：站到通道中心，沿通道走进房间
+            var graph = _boot.Graph;
+            if (graph != null && graph.Corridors.Count > 0)
+            {
+                var corridor = graph.Corridors[0];
+                var roomA = graph.Get(corridor.A);
+                var roomB = graph.Get(corridor.B);
+                Vector2 dir = corridor.Horizontal
+                    ? new Vector2(Mathf.Sign(roomA.Center.x - roomB.Center.x), 0f)
+                    : new Vector2(0f, Mathf.Sign(roomA.Center.y - roomB.Center.y));
+
+                var start = new Vector3(corridor.WorldRect.center.x, corridor.WorldRect.center.y, 0f);
+                _player.transform.position = start;
+                _player.SetTestInput(dir);
+                yield return new WaitForSeconds(1.2f);
+                _player.SetTestInput(Vector2.zero);
+                float moved = Vector2.Distance(start, _player.transform.position);
+                Debug.Log("[AutoTest] door walk moved=" + moved.ToString("F2"));
+                Shot("06_door");
+                yield return null;
+            }
+
+            // 7) 第三层 Boss 房：站到 Boss 房外侧 2.5 格，验证小地图提前显示 Boss 符号（3.3）
+            _boot.DebugLoadLayer(3);
+            yield return new WaitForSeconds(0.5f);
+            var layer3 = _boot.Graph;
+            if (layer3 != null && layer3.BossId >= 0)
+            {
+                var bossRoom = layer3.Get(layer3.BossId);
+                _player.transform.position = new Vector3(
+                    bossRoom.Center.x,
+                    bossRoom.Center.y - bossRoom.Height * 0.5f - 2.5f,
+                    0f);
+                yield return new WaitForSeconds(0.4f);
+                Shot("07_boss_near");
+                yield return null;
+            }
+
+            Debug.Log("[AutoTest] done, screenshots saved");
             yield return new WaitForSeconds(0.4f);
             Application.Quit();
         }
