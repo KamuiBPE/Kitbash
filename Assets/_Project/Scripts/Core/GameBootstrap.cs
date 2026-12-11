@@ -34,6 +34,9 @@ namespace Kitbash
 
         private WeaponRuntime _weapon;
         private WeaponView _weaponView;
+        private InventoryModel _inventory;
+        private InventoryUI _inventoryUI;
+        private readonly System.Random _debugRng = new System.Random(20261211);
 
         private int _seed;
         private int _layer = 1;
@@ -48,6 +51,7 @@ namespace Kitbash
             BuildPlayer();
             BuildHud();
             SetupWeapon();
+            SetupInventory();
 
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
@@ -80,6 +84,11 @@ namespace Kitbash
             if (Input.GetKeyDown(KeyCode.Alpha1)) SelectWeapon(WeaponType.KnightSword);
             if (Input.GetKeyDown(KeyCode.Alpha2)) SelectWeapon(WeaponType.Spear);
             if (Input.GetKeyDown(KeyCode.Alpha3)) SelectWeapon(WeaponType.Axe);
+            if (Input.GetKeyDown(KeyCode.F1)) DebugGrantPart();
+            if (Input.GetKeyDown(KeyCode.F2)) DebugGrantGem();
+
+            // 背包打开时隐藏小地图，避免盖住 UI
+            if (_minimap != null) _minimap.Visible = !_inventoryUI.IsOpen;
 
             if (_portal == null) return;
             if (Vector2.Distance(_player.transform.position, _portal.position) > 1.3f) return;
@@ -104,11 +113,41 @@ namespace Kitbash
         {
             _weapon = WeaponFactory.CreateDefault(type);
             if (_weaponView != null) _weaponView.SetWeapon(_weapon);
+            if (_inventory != null) _inventory.ReplaceWeapon(_weapon);
             if (_hud != null) _hud.SetWeapon(_weapon, type);
             Debug.Log("[Weapon] selected " + type);
         }
 
         public WeaponRuntime Weapon => _weapon;
+
+        /// <summary>背包数据（自动化测试与 M4 掉落使用）。</summary>
+        public InventoryModel Inventory => _inventory;
+
+        /// <summary>背包界面（测试用）。</summary>
+        public InventoryUI InventoryUI => _inventoryUI;
+
+        private void SetupInventory()
+        {
+            _inventory = new InventoryModel(_weapon);
+            _inventoryUI = gameObject.AddComponent<InventoryUI>();
+            _inventoryUI.Model = _inventory;
+        }
+
+        /// <summary>调试：给背包一颗随机部件（F1）。</summary>
+        public void DebugGrantPart()
+        {
+            var part = WeaponFactory.CreateRandomPart(Mathf.Clamp(_layer, 1, 3), _debugRng);
+            bool ok = _inventory.TryAddPart(part);
+            Debug.Log("[Inventory] grant part " + part.Weapon + " " + part.Slot + " ok=" + ok);
+        }
+
+        /// <summary>调试：给背包一颗随机宝石（F2）。</summary>
+        public void DebugGrantGem()
+        {
+            var gem = WeaponFactory.CreateRandomGem(_debugRng);
+            bool ok = _inventory.TryAddGem(gem);
+            Debug.Log("[Inventory] grant gem " + gem + " ok=" + ok);
+        }
 
         /// <summary>测试用：给玩家换一把随机武器（验证不同贴图组合）。</summary>
         public void DebugRandomWeapon()

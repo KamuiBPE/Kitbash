@@ -1,6 +1,6 @@
 // AutoTestRunner.cs
-// 作用：-autotest 启动时自动跑“初始房换武器→进入地牢→移动→大地图→下一层→门洞→Boss 符号”并截图。
-// 技巧：通过玩家/地图/武器的测试接口驱动，不依赖窗口焦点；截图落在游戏根目录 Screenshots/。
+// 作用：-autotest 自动跑“初始房换武器→进入地牢→背包装备/镶嵌→大地图→下一层→门洞→Boss 符号”并截图。
+// 技巧：全部通过测试接口驱动，不依赖窗口焦点；背包打开时 timeScale=0，所以等待用 WaitForSecondsRealtime。
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -36,7 +36,7 @@ namespace Kitbash
             Shot("01_lobby_sword");
             yield return null;
 
-            // 2) 武器架换成长枪（整套四部位）
+            // 2) 武器架换成长枪
             _boot.SelectWeapon(WeaponType.Spear);
             yield return new WaitForSeconds(0.35f);
             Shot("02_lobby_spear");
@@ -48,7 +48,7 @@ namespace Kitbash
             Shot("03_lobby_axe");
             yield return null;
 
-            // 4) 进入地牢，武器带进局内
+            // 4) 进入地牢
             _boot.EnterDungeon();
             yield return new WaitForSeconds(0.6f);
             Shot("04_dungeon_weapon");
@@ -61,21 +61,70 @@ namespace Kitbash
             Shot("05_room");
             yield return null;
 
-            // 6) 大地图（截图在帧末完成，必须先等一帧再关闭）
+            // 6) 背包：发 6 个部件 + 4 颗宝石，打开界面
+            for (int i = 0; i < 6; i++) _boot.DebugGrantPart();
+            for (int i = 0; i < 4; i++) _boot.DebugGrantGem();
+
+            var inv = _boot.Inventory;
+            _boot.InventoryUI.SetOpen(true);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Shot("06_inventory");
+            yield return null;
+
+            // 7) 装上一个部件并镶嵌一颗宝石
+            int equipIndex = -1;
+            PartSlot equipSlot = PartSlot.Head;
+            for (int i = 0; i < InventoryModel.BagSize; i++)
+            {
+                if (inv.PartsBag[i] == null) continue;
+                equipIndex = i;
+                equipSlot = inv.PartsBag[i].Slot;
+                break;
+            }
+            if (equipIndex >= 0) inv.EquipFromBag(equipIndex, equipSlot);
+
+            int gemIndex = -1;
+            for (int i = 0; i < InventoryModel.BagSize; i++)
+            {
+                if (inv.GemsBag[i] >= 0) { gemIndex = i; break; }
+            }
+            if (gemIndex >= 0)
+            {
+                for (int s = 0; s < 4; s++)
+                {
+                    var part = inv.Weapon.Parts[s];
+                    if (part == null) continue;
+                    // 测试时保证至少 2 个槽，便于验证宝石镶嵌与锁序显示
+                    part.SocketCount = Mathf.Max(part.SocketCount, 2);
+                    if (!part.HasGem(0))
+                    {
+                        inv.SocketGemFromBag(gemIndex, (PartSlot)s, 0);
+                        break;
+                    }
+                }
+            }
+
+            yield return null;
+            Shot("07_inventory_socketed");
+            yield return null;
+            _boot.InventoryUI.SetOpen(false);
+            yield return new WaitForSecondsRealtime(0.3f);
+
+            // 8) 大地图（截图在帧末完成，必须先等一帧再关闭）
             _map.SetBigMap(true);
             yield return new WaitForSeconds(0.3f);
-            Shot("06_bigmap");
+            Shot("08_bigmap");
             yield return null;
             _map.SetBigMap(false);
             yield return new WaitForSeconds(0.3f);
 
-            // 7) 下一层
+            // 9) 下一层
             _boot.NextLayer();
             yield return new WaitForSeconds(0.6f);
-            Shot("07_layer2");
+            Shot("09_layer2");
             yield return null;
 
-            // 8) 门洞通行：站到通道中心，沿通道走进房间
+            // 10) 门洞通行
             var graph = _boot.Graph;
             if (graph != null && graph.Corridors.Count > 0)
             {
@@ -93,11 +142,11 @@ namespace Kitbash
                 _player.SetTestInput(Vector2.zero);
                 float moved = Vector2.Distance(start, _player.transform.position);
                 Debug.Log("[AutoTest] door walk moved=" + moved.ToString("F2"));
-                Shot("08_door");
+                Shot("10_door");
                 yield return null;
             }
 
-            // 9) 第三层 Boss 房：验证小地图提前显示 Boss 符号（3.3）
+            // 11) 第三层 Boss 房：验证小地图提前显示 Boss 符号（3.3）
             _boot.DebugLoadLayer(3);
             yield return new WaitForSeconds(0.5f);
             var layer3 = _boot.Graph;
@@ -109,7 +158,7 @@ namespace Kitbash
                     bossRoom.Center.y - bossRoom.Height * 0.5f - 2.5f,
                     0f);
                 yield return new WaitForSeconds(0.4f);
-                Shot("09_boss_near");
+                Shot("11_boss_near");
                 yield return null;
             }
 

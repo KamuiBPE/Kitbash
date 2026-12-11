@@ -192,5 +192,57 @@ namespace Kitbash
                 }
             }, new Vector2(0.5f, 0.5f));
         }
+        /// <summary>16×16 宝石图标（策划案 5.8 的外观：菱形/八边形/正方形/六边形/三角形）。</summary>
+        public static Sprite GemSprite(Weapons.GemType type)
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 fill;
+            Color32 edge;
+            switch (type)
+            {
+                case Weapons.GemType.Attack: fill = new Color32(0xE0, 0x8A, 0x2E, 0xFF); edge = new Color32(0x9A, 0x55, 0x12, 0xFF); break;
+                case Weapons.GemType.Defense: fill = new Color32(0x9A, 0x9A, 0x9A, 0xFF); edge = new Color32(0x5E, 0x5E, 0x5E, 0xFF); break;
+                case Weapons.GemType.Health: fill = new Color32(0xE8, 0x6A, 0xA0, 0xFF); edge = new Color32(0x9E, 0x36, 0x66, 0xFF); break;
+                case Weapons.GemType.AttackSpeed: fill = new Color32(0xB0, 0xB0, 0xB0, 0xFF); edge = new Color32(0x6E, 0x6E, 0x6E, 0xFF); break;
+                case Weapons.GemType.Lifesteal: fill = new Color32(0xC8, 0x3C, 0x3C, 0xFF); edge = new Color32(0x7E, 0x1E, 0x1E, 0xFF); break;
+                case Weapons.GemType.Alchemy: fill = new Color32(0xE0, 0xC0, 0x40, 0xFF); edge = new Color32(0x96, 0x7E, 0x1E, 0xFF); break;
+                case Weapons.GemType.Chaos: fill = new Color32(0x8A, 0x4F, 0xD0, 0xFF); edge = new Color32(0x53, 0x2A, 0x86, 0xFF); break;
+                default: fill = new Color32(0x6A, 0xC8, 0xE8, 0xFF); edge = new Color32(0x33, 0x84, 0x9E, 0xFF); break;
+            }
+
+            return MakeSprite(16, 16, (x, y) =>
+            {
+                int dx = Mathf.Abs(x - 7);
+                int dy = Mathf.Abs(y - 7);
+                bool inside;
+                switch (type)
+                {
+                    case Weapons.GemType.Attack: inside = dx + dy <= 6; break;                 // 菱形
+                    case Weapons.GemType.Health: inside = dx <= 5 && dy <= 5; break;           // 正方形
+                    case Weapons.GemType.Lifesteal: inside = dy <= 6 && dx <= (6 - dy); break; // 三角形
+                    case Weapons.GemType.AttackSpeed: inside = dx <= 5 && dy <= 6 && dx + dy <= 9; break;  // 六边形
+                    case Weapons.GemType.Alchemy: inside = dx <= 5 && dy <= 6 && dx + dy <= 9; break;     // 六边形
+                    default: inside = dx <= 5 && dy <= 5 && dx + dy <= 8; break;               // 八边形
+                }
+                if (!inside) return clear;
+                if (dx + dy >= 8 || dx == 5 || dy == 6) return edge;
+                return fill;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>12×12 锁图标，用于未解锁的宝石槽。</summary>
+        public static Sprite LockSprite()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 body = new Color32(0x9A, 0x9A, 0x9A, 0xFF);
+            Color32 dark = new Color32(0x5A, 0x5A, 0x5A, 0xFF);
+            return MakeSprite(12, 12, (x, y) =>
+            {
+                if (y >= 7 && y <= 9 && (x == 3 || x == 8)) return body;   // 锁梁
+                if (y == 10 && x >= 3 && x <= 8) return body;
+                if (y >= 1 && y <= 6 && x >= 2 && x <= 9) return y <= 2 ? dark : body;
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
     }
 }
