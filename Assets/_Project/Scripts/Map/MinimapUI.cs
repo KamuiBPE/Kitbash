@@ -164,8 +164,11 @@ namespace Kitbash.UI
         private void ApplyVisibility()
         {
             if (_miniRoot == null) return;
-            if (_miniRoot.activeSelf != Visible) _miniRoot.SetActive(Visible);
-            bool bigOn = Visible && _bigMap;
+
+            // 背包/商店/暂停等界面打开时 timeScale=0，此时不该再显示小地图（否则会和界面标题重叠）
+            bool show = Visible && Time.timeScale > 0f;
+            if (_miniRoot.activeSelf != show) _miniRoot.SetActive(show);
+            bool bigOn = show && _bigMap;
             if (_bigRoot.activeSelf != bigOn) _bigRoot.SetActive(bigOn);
         }
 
