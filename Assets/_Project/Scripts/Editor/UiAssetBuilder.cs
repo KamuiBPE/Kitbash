@@ -72,14 +72,15 @@ namespace Kitbash.EditorTools
 
             Directory.CreateDirectory(Path.GetDirectoryName(PixelFontAssetPath));
 
-            // 12px 采样；必须是 RASTER_HINTED 而不是 RASTER：
-            // ark12 是像素字体，靠 hinting 把笔画对齐到整数像素；无 hinting 的 RASTER 会把 1px 细笔画
-            // 抗锯齿掉，实测“攻/防/充”等字会缺笔画。padding 给 2 避免字形边缘被裁。
+            // 采样 12px + RASTER_HINTED，这是实测下来最稳的一档：
+            // - RASTER（不带 hinting）：1.5 倍重采样时字形被横向切片，明显更差；
+            // - SDFAA(24px)：不切片，但会把像素字的硬边糊掉，观感与位图版几乎一致，没有收益；
+            // - RASTER_HINTED：字形完整、硬边，是当前效果最好的一档。
             var fontAsset = TMP_FontAsset.CreateFontAsset(
                 source,
                 12,                                  // samplingPointSize：与字体原生像素高度一致
                 2,                                   // atlasPadding
-                GlyphRenderMode.RASTER_HINTED,       // 位图 + hinting，保持像素硬边且不丢笔画
+                GlyphRenderMode.RASTER_HINTED,
                 1024, 1024,
                 AtlasPopulationMode.Dynamic,
                 true);

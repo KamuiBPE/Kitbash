@@ -24,6 +24,18 @@ namespace Kitbash.Combat
             else Current = Mathf.Min(Current, Max);
         }
 
+        /// <summary>
+        /// 只改上限、不重置血量（装备/宝石带来的生命加成走这里，反馈 #4）。
+        /// grantIncrease=true 时，上限提高多少就同时补多少当前血量，避免“换了加血装备反而更虚”。
+        /// </summary>
+        public void SetMax(int max, bool grantIncrease)
+        {
+            int old = Max;
+            Max = Mathf.Max(1, max);
+            if (grantIncrease && Max > old) Current += Max - old;
+            Current = Mathf.Clamp(Current, 0, Max);
+        }
+
         public void Take(int amount)
         {
             if (IsDead || amount <= 0) return;

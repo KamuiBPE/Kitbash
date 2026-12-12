@@ -170,8 +170,10 @@ namespace Kitbash.Map
                 {
                     Id = i,
                     Cell = cells[i],
-                    Width = rng.Next(12, 17),   // 12~16
-                    Height = rng.Next(10, 14)   // 10~13
+                    // 反馈 #10：尺寸取偶数砖块。房间中心是整数，偶数宽高才能让四边都落在整格边界上，
+                    // 逐格铺砖时不会出现半块砖；奇数宽高会让边缘落在 x.5 上，砖块被切一半。
+                    Width = rng.Next(6, 9) * 2,    // 12 / 14 / 16
+                    Height = rng.Next(5, 7) * 2    // 10 / 12
                 };
                 node.Center = new Vector2(cells[i].x * graph.CellPitch.x, cells[i].y * graph.CellPitch.y);
                 foreach (int nb in neighbors[i]) node.Neighbors.Add(nb);
@@ -220,7 +222,9 @@ namespace Kitbash.Map
                     {
                         A = i,
                         B = j,
-                        Width = rng.Next(5, 8),
+                        // 反馈 #10：通道宽度取偶数，门洞才能对齐到整格。
+                        // 策划案给的是 5~7，偶数只有 6，所以固定 6（MapValidation 的 5~7 断言仍然成立）。
+                        Width = 6,
                         Horizontal = a.Cell.y == b.Cell.y
                     };
                     corridor.WorldRect = BuildCorridorRect(a, b, corridor.Width, corridor.Horizontal);
@@ -406,7 +410,7 @@ namespace Kitbash.Map
                     Id = i,
                     Cell = new Vector2Int(i, 0),
                     Width = 14,
-                    Height = 11,
+                    Height = 12,
                     Center = new Vector2(i * graph.CellPitch.x, 0f)
                 };
                 graph.Rooms.Add(node);

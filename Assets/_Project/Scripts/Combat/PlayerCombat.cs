@@ -42,6 +42,19 @@ namespace Kitbash.Combat
         private float _holyStanceUntil;
         private SpriteRenderer _playerRenderer;
 
+        // 三段连招（反馈 #2）：一次点击出一段，窗口内再点出下一段
+        private const float ComboWindow = 0.5f;
+        private int _comboStep;
+        private float _comboExpire;
+
+        // 右键点按重击的术中/后摇（反馈 #6）
+        private const float HeavyWindup = 0.3f;
+        private const float HeavyRecovery = 0.3f;
+
+        // 蓄力起止（反馈 #7）：0.5s 开始算蓄，1.5s 蓄满
+        public const float ChargeStartTime = 0.5f;
+        public const float ChargeFullSpan = 1.0f;
+
         // 自动化测试用的瞄准注入（不依赖真实鼠标）
         private bool _useTestAim;
         private Vector2 _testAim;
@@ -74,6 +87,19 @@ namespace Kitbash.Combat
             Tech = MaxTech;
         }
 
+        /// <summary>
+        /// 把武器属性（部件词条 + 宝石）算出来的生命上限同步到 Health（反馈 #4）。
+        /// 装备/镶嵌/替换部件都只调 Weapon.Recalculate()，不会通知这里，所以每帧顺手比一次最省心，
+        /// 也覆盖读档、换武器等所有路径。
+        /// 注意：必须在 timeScale==0（背包打开）时也执行，否则镶嵌完要关背包才生效。
+        /// </summary>
+        private void SyncMaxHealth()
+        {
+            if (Health == null || Weapon == null) return;
+            int want = 20 + Weapon.BonusHealth;
+            if (want != Health.Max) Health.SetMax(want, true);
+        }
+
         public void SetLayer(int layer)
         {
             MaxTech = 20 + (Mathf.Clamp(layer, 1, 3) - 1) * 20;
@@ -90,29 +116,47 @@ namespace Kitbash.Combat
 
         private void Update()
         {
-            if (Health == null || Health.IsDead) return;
+            if (Health == null) return;
+
+            // 先同步生命上限：背包打开时 timeScale=0，必须在这之前执行（反馈 #4）
+            SyncMaxHealth();
+
+            if (Health.IsDead) return;
             if (Time.timeScale == 0f) return; // 背包/暂停时不响应
             if (View != null) View.SetAim(AimDir());
 
+            // 普攻：点一次出一段；连招窗口过期就回到第一段（反馈 #2）
+            if (!_busy && _comboStep > 0 && Time.time > _comboExpire) _comboStep = 0;
+
             if (Input.GetMouseButtonDown(0) && !_busy)
             {
-                StartCoroutine(NormalAttack());
+                StartCoroutine(NormalAttackStep());
             }
 
+            // 右键：短按点按重击 / 长按蓄力，0.5s 起蓄、1.5s 蓄满（反馈 #6 / #7）
             if (Input.GetMouseButtonDown(1) && !_busy)
             {
                 IsCharging = true;
                 _chargeStart = Time.time;
+                ChargeRatio = 0f;
             }
             if (IsCharging)
             {
-                ChargeRatio = Mathf.Clamp01((Time.time - _chargeStart) / GetProfile().ChargeTime);
+                float held = Time.time - _chargeStart;
+                ChargeRatio = Mathf.Clamp01((held - ChargeStartTime) / ChargeFullSpan);
+
                 if (Input.GetMouseButtonUp(1))
                 {
                     IsCharging = false;
-                    float held = Time.time - _chargeStart;
-                    if (held < 0.2f) HeavyTap();
-                    else ChargedHeavy(Mathf.Clamp01(held / GetProfile().ChargeTime));
+                    if (held < ChargeStartTime)
+                    {
+                        // 不到 0.5 秒算点按重击
+                        StartCoroutine(HeavyTapRoutine());
+                    }
+                    else
+                    {
+                        ChargedHeavy(Mathf.Clamp01((held - ChargeStartTime) / ChargeFullSpan));
+                    }
                 }
             }
 
@@ -124,7 +168,8 @@ namespace Kitbash.Combat
 
         // ---------------- 招式 ----------------
 
-        private IEnumerator NormalAttack()
+        /// <summary>打一段普攻（反馈 #2）：点一次出一段，段数在连招窗口内递增。</summary>
+        private IEnumerator NormalAttackStep()
         {
             _busy = true;
             yield return null;
@@ -137,30 +182,45 @@ namespace Kitbash.Combat
             }
 
             Profile p = GetProfile();
-            for (int i = 0; i < p.NormalHits; i++)
-            {
-                yield return new WaitForSeconds(p.Windup / SpeedMul);
-                Vector2 dir = AimDir();
-                if (View != null)
-                {
-                    if (CurrentWeaponType() == WeaponType.Spear) View.PlayThrust(dir, 0.9f, 0.15f);
-                    else View.PlaySwing(p.NormalArc * (i % 2 == 0 ? 1f : -1f), 0.16f);
-                }
-                HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
-                CombatVisuals.Slash(transform.position, dir, p.NormalArc, p.NormalRadius, new Color(1f, 1f, 1f, 0.75f));
-                yield return new WaitForSeconds(p.Interval / SpeedMul);
-            }
+            int hits = Mathf.Max(1, p.NormalHits);
+            int step = Mathf.Clamp(_comboStep, 0, hits - 1);
 
+            yield return new WaitForSeconds(p.Windup / SpeedMul);
+
+            Vector2 dir = AimDir();
+            if (View != null)
+            {
+                if (CurrentWeaponType() == WeaponType.Spear) View.PlayThrust(dir, 0.9f, 0.15f);
+                else View.PlaySwing(p.NormalArc * (step % 2 == 0 ? 1f : -1f), 0.16f);
+            }
+            HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
+            CombatVisuals.Slash(transform.position, dir, p.NormalArc, p.NormalRadius, new Color(1f, 1f, 1f, 0.75f));
+
+            // 这一段打完后开连招窗口：0.5 秒内再点就出下一段，否则下次从第一段重来
+            _comboStep = (step + 1) % hits;
+            _comboExpire = Time.time + ComboWindow;
             _busy = false;
         }
 
-        private void HeavyTap()
+        /// <summary>右键点按重击（反馈 #6）：0.3s 术中动作后命中，再 0.3s 后摇才能再次出手。</summary>
+        private IEnumerator HeavyTapRoutine()
         {
+            _busy = true;
+            yield return null;
+
             Profile p = GetProfile();
             Vector2 dir = AimDir();
-            if (View != null) View.PlaySwing(p.HeavyArc, 0.2f);
+            if (View != null) View.PlaySwing(p.HeavyArc, HeavyWindup);
+
+            // 术中：挥砍过程
+            yield return new WaitForSeconds(HeavyWindup);
+
             HitSector(dir, p.HeavyRadius, p.HeavyArc, 1.5f, true);
             CombatVisuals.Slash(transform.position, dir, p.HeavyArc, p.HeavyRadius, new Color(1f, 0.9f, 0.5f, 0.9f));
+
+            // 后摇：这段时间内不能再出普攻/重击
+            yield return new WaitForSeconds(HeavyRecovery);
+            _busy = false;
         }
 
         private void ChargedHeavy(float ratio)
@@ -469,10 +529,13 @@ namespace Kitbash.Combat
 
         public void TestNormalAttack()
         {
-            if (!_busy) StartCoroutine(NormalAttack());
+            if (!_busy) StartCoroutine(NormalAttackStep());
         }
 
-        public void TestHeavyTap() => HeavyTap();
+        public void TestHeavyTap()
+        {
+            if (!_busy) StartCoroutine(HeavyTapRoutine());
+        }
         public void TestSkillQ() => CastQ();
         public void TestSkillE() => CastE();
     }

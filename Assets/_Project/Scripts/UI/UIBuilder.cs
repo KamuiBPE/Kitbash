@@ -105,6 +105,8 @@ namespace Kitbash.UI
             tmp.alignment = align;
             tmp.enableWordWrapping = false;
             tmp.overflowMode = TextOverflowModes.Overflow;
+            // 注意：不要开 extraPadding。位图字体（RASTER_HINTED）开了之后字形会被横向切片，
+            // 实测还不如不开（反馈 #5 排障记录）。
             tmp.raycastTarget = false;
             // 像素字体不要额外加粗/斜体，也不要额外的字距
             tmp.fontStyle = FontStyles.Normal;

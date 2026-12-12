@@ -43,7 +43,8 @@ namespace Kitbash.Map
     {
         public int A;
         public int B;
-        public int Width = 5;              // 通道宽度（5~7）
+        /// <summary>通道宽度（砖块数）。取偶数，保证门洞对齐到整格（反馈 #10）。</summary>
+        public int Width = 6;
         public Rect WorldRect;             // 通道地板矩形
         public bool Horizontal;
 

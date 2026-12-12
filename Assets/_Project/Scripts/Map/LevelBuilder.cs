@@ -1,6 +1,9 @@
 // LevelBuilder.cs
 // 作用：把 RoomGraph 变成场景——房间地板、带门洞的墙体、通道、出口传送门、Boss 占位。
-// 技巧：墙体按“整段 / 留门两段”两种方式生成，门宽直接取通道宽度，保证通道和房间开口严丝合缝。
+// 技巧（v1.5 重写）：地图**逐格铺砖**而不是用 SpriteDrawMode.Tiled 拉伸。
+//   1 块砖 = 32px = 1 世界单位，所有地板/墙体都按整数格子摆放（格心在 x+0.5），
+//   所以不会出现砖块被裁切、半块砖、两格之间对不齐的情况（反馈 #10）。
+//   碰撞仍按“整段墙”用一个 BoxCollider2D，不随贴图数量增加。
 using UnityEngine;
 
 namespace Kitbash.Map
@@ -22,72 +25,69 @@ namespace Kitbash.Map
             public Vector3[] RackPositions;
         }
 
+        // 排序层：地板 -100 / 墙体 -50 / 墙角 -49
+        private const int FloorOrder = -100;
+        private const int WallOrder = -50;
+        private const int CornerOrder = -49;
+
         /// <summary>
-        /// 初始房（策划案 3.7）：10×7 的大厅，只有一个入口，入口旁的三个武器架。
+        /// 初始房（策划案 3.7）：10×8 的大厅，只有一个入口，入口旁的三个武器架。
         /// 固定放在远处坐标，避免和第一层出生点重叠；进入地牢时整体隐藏。
+        /// 尺寸取偶数砖块，保证四边都落在整格边界上。
         /// </summary>
         public static BuiltLobby BuildLobby(Transform parent)
         {
             var root = new GameObject("Lobby").transform;
             root.SetParent(parent, false);
 
-            Vector2 c = new Vector2(-100f, 0f);
-            float w = 10f;
-            float h = 7f;
+            // 用整数格子描述大厅：10×8，中心 (-100, 0)
+            int w = 10, h = 8;
+            int xMin = -100 - w / 2;
+            int yMin = -h / 2;
+            int xMax = xMin + w;
+            int yMax = yMin + h;
+
+            Vector2 c = new Vector2(xMin + w * 0.5f, yMin + h * 0.5f);
 
             // 大厅地板
-            CreateFloor(root, "LobbyFloor", c, new Vector2(w, h));
+            SpawnTiles(root, "LobbyFloor", new RectInt(xMin, yMin, w, h), false, FloorOrder);
 
-            // 四面墙：右侧留 3 格宽的入口门洞
-            BuildWallLine(root, "LobbyWallTop",
-                new Vector2(c.x - w * 0.5f - 0.5f, c.y + h * 0.5f + 0.5f),
-                new Vector2(c.x + w * 0.5f + 0.5f, c.y + h * 0.5f + 0.5f), true, c.x, 0);
-            BuildWallLine(root, "LobbyWallBottom",
-                new Vector2(c.x - w * 0.5f - 0.5f, c.y - h * 0.5f - 0.5f),
-                new Vector2(c.x + w * 0.5f + 0.5f, c.y - h * 0.5f - 0.5f), true, c.x, 0);
-            BuildWallLine(root, "LobbyWallLeft",
-                new Vector2(c.x - w * 0.5f - 0.5f, c.y - h * 0.5f - 0.5f),
-                new Vector2(c.x - w * 0.5f - 0.5f, c.y + h * 0.5f + 0.5f), false, c.y, 0);
-            BuildWallLine(root, "LobbyWallRight",
-                new Vector2(c.x + w * 0.5f + 0.5f, c.y - h * 0.5f - 0.5f),
-                new Vector2(c.x + w * 0.5f + 0.5f, c.y + h * 0.5f + 0.5f), false, c.y, 3);
+            // 四面墙（含四角），右侧留 3 格宽的入口门洞
+            BuildWallRow(root, "LobbyWallTop", xMin - 1, xMax + 1, yMax, true, 0, 0);
+            BuildWallRow(root, "LobbyWallBottom", xMin - 1, xMax + 1, yMin - 1, true, 0, 0);
+            BuildWallCol(root, "LobbyWallLeft", yMin - 1, yMax + 1, xMin - 1, false, 0, 0);
+            BuildWallCol(root, "LobbyWallRight", yMin - 1, yMax + 1, xMax, false, yMax - 1, 3);
 
             // 大厅四角墙角块
-            float lobbyCx = w * 0.5f + 0.5f;
-            float lobbyCy = h * 0.5f + 0.5f;
-            CreateCorner(root, "LobbyCorner_NE", new Vector2(c.x + lobbyCx, c.y + lobbyCy));
-            CreateCorner(root, "LobbyCorner_NW", new Vector2(c.x - lobbyCx, c.y + lobbyCy));
-            CreateCorner(root, "LobbyCorner_SE", new Vector2(c.x + lobbyCx, c.y - lobbyCy));
-            CreateCorner(root, "LobbyCorner_SW", new Vector2(c.x - lobbyCx, c.y - lobbyCy));
+            CreateCorner(root, "LobbyCorner_NE", new Vector2(xMax + 0.5f, yMax + 0.5f));
+            CreateCorner(root, "LobbyCorner_NW", new Vector2(xMin - 0.5f, yMax + 0.5f));
+            CreateCorner(root, "LobbyCorner_SE", new Vector2(xMax + 0.5f, yMin - 0.5f));
+            CreateCorner(root, "LobbyCorner_SW", new Vector2(xMin - 0.5f, yMin - 0.5f));
 
-            // 入口小前厅（左侧与大厅门洞相通）
-            Vector2 vestibule = new Vector2(c.x + w * 0.5f + 2f, c.y);
-            CreateFloor(root, "LobbyVestibule", vestibule, new Vector2(4f, 3f), 2);
-            BuildWallLine(root, "VestibuleTop",
-                new Vector2(vestibule.x - 2f, vestibule.y + 1.5f + 0.5f),
-                new Vector2(vestibule.x + 2f + 0.5f, vestibule.y + 1.5f + 0.5f), true, vestibule.x, 0);
-            BuildWallLine(root, "VestibuleBottom",
-                new Vector2(vestibule.x - 2f, vestibule.y - 1.5f - 0.5f),
-                new Vector2(vestibule.x + 2f + 0.5f, vestibule.y - 1.5f - 0.5f), true, vestibule.x, 0);
-            BuildWallLine(root, "VestibuleRight",
-                new Vector2(vestibule.x + 2f + 0.5f, vestibule.y - 1.5f - 0.5f),
-                new Vector2(vestibule.x + 2f + 0.5f, vestibule.y + 1.5f + 0.5f), false, vestibule.y, 0);
+            // 入口小前厅（左侧与大厅门洞相通）：4×4，取偶数
+            int vx = xMax - 1;            // 与大厅门洞那一列重叠，保证连通
+            int vy = yMin + (h - 4) / 2;
+            SpawnTiles(root, "LobbyVestibule", new RectInt(vx, vy, 5, 4), false, FloorOrder);
+
+            BuildWallRow(root, "VestibuleTop", vx, vx + 6, vy + 4, true, 0, 0);
+            BuildWallRow(root, "VestibuleBottom", vx, vx + 6, vy - 1, true, 0, 0);
+            BuildWallCol(root, "VestibuleRight", vy - 1, vy + 5, vx + 5, false, 0, 0);
 
             // 进入地牢的入口传送门
             var portal = new GameObject("LobbyPortal");
             portal.transform.SetParent(root, false);
-            portal.transform.position = new Vector2(vestibule.x + 1.2f, vestibule.y);
+            portal.transform.position = new Vector2(vx + 3.5f, vy + 2f);
             var portalSr = portal.AddComponent<SpriteRenderer>();
             portalSr.sprite = PixelArt.PortalSprite();
             portalSr.sortingOrder = 2;
 
-            // 入口旁三个武器架（M3 接武器选择，M2 只做展示）
+            // 入口旁三个武器架
             var rackPositions = new Vector3[3];
             for (int i = 0; i < 3; i++)
             {
                 var display = new GameObject("WeaponDisplay_" + i);
                 display.transform.SetParent(root, false);
-                display.transform.position = new Vector2(c.x + 3f, c.y + 2f - i * 2f);
+                display.transform.position = new Vector2(xMin + 4.5f, yMax - 2.5f - i * 2f);
                 rackPositions[i] = display.transform.position;
 
                 var displaySr = display.AddComponent<SpriteRenderer>();
@@ -99,24 +99,12 @@ namespace Kitbash.Map
             {
                 Root = root,
                 Portal = portal.transform,
-                Spawn = new Vector3(c.x - w * 0.5f + 1.6f, c.y, 0f),
+                Spawn = new Vector3(c.x, c.y, 0f),
                 RackPositions = rackPositions
             };
         }
 
-        private static void CreateFloor(Transform root, string name, Vector2 center, Vector2 size, int variant = 0)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(root, false);
-            go.transform.position = center;
-
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.FloorTile(variant);
-            sr.drawMode = SpriteDrawMode.Tiled;
-            sr.tileMode = SpriteTileMode.Continuous;
-            sr.size = size;
-            sr.sortingOrder = -100;
-        }
+        // ---------------- 关卡 ----------------
 
         public static BuiltLevel Build(RoomGraph graph, Transform parent)
         {
@@ -133,7 +121,7 @@ namespace Kitbash.Map
                 BuildCorridor(corridor, root);
             }
 
-            // 出口传送门：M2 只做“靠近按 F 进入下一层”，M6 再换成正式门/动画
+            // 出口传送门：靠近按 F 进入下一层
             var portal = new GameObject("Portal");
             portal.transform.SetParent(root, false);
             portal.transform.position = graph.Get(graph.ExitId).Center;
@@ -141,7 +129,7 @@ namespace Kitbash.Map
             portalSr.sprite = PixelArt.PortalSprite();
             portalSr.sortingOrder = 2;
 
-            // 第三层 Boss 占位（正式 Boss 在 M6）
+            // 第三层 Boss 占位
             if (graph.BossId >= 0)
             {
                 var boss = new GameObject("BossPlaceholder");
@@ -156,67 +144,37 @@ namespace Kitbash.Map
             return new BuiltLevel { Root = root, Portal = portal.transform };
         }
 
-        /// <summary>房间：地板 + 四边墙（相邻方向留出门洞）。</summary>
+        /// <summary>房间：地板 + 四边墙（相邻方向留出门洞）+ 四角墙角。</summary>
         private static void BuildRoom(RoomGraph graph, RoomNode room, Transform root)
         {
-            var floor = new GameObject("Floor_" + room.Id);
-            floor.transform.SetParent(root, false);
-            floor.transform.position = room.Center;
-            var fsr = floor.AddComponent<SpriteRenderer>();
-            fsr.sprite = PixelArt.FloorTile(room.Id);
-            fsr.drawMode = SpriteDrawMode.Tiled;
-            fsr.tileMode = SpriteTileMode.Continuous;
-            fsr.size = new Vector2(room.Width, room.Height);
-            fsr.sortingOrder = -100;
+            int xMin = Mathf.RoundToInt(room.Center.x - room.Width * 0.5f);
+            int yMin = Mathf.RoundToInt(room.Center.y - room.Height * 0.5f);
+            int xMax = xMin + room.Width;
+            int yMax = yMin + room.Height;
 
-            float halfW = room.Width * 0.5f;
-            float halfH = room.Height * 0.5f;
-            Vector2 c = room.Center;
+            SpawnTiles(root, "Floor_" + room.Id, new RectInt(xMin, yMin, room.Width, room.Height), false, FloorOrder);
 
-            // 四面墙的中线端点（含四角，多画半格避免缝隙）
-            BuildWall(graph, room, Vector2Int.up,
-                new Vector2(c.x - halfW - 0.5f, c.y + halfH + 0.5f),
-                new Vector2(c.x + halfW + 0.5f, c.y + halfH + 0.5f),
-                true, c.x, root);
+            // 上 / 下：横向整排（两端各多 1 格，把四角包进去）
+            BuildWallRow(root, "Wall_" + room.Id + "_up", xMin - 1, xMax + 1, yMax, true,
+                DoorSpan(graph, room, Vector2Int.up), room.Center.x);
+            BuildWallRow(root, "Wall_" + room.Id + "_down", xMin - 1, xMax + 1, yMin - 1, true,
+                DoorSpan(graph, room, Vector2Int.down), room.Center.x);
 
-            BuildWall(graph, room, Vector2Int.down,
-                new Vector2(c.x - halfW - 0.5f, c.y - halfH - 0.5f),
-                new Vector2(c.x + halfW + 0.5f, c.y - halfH - 0.5f),
-                true, c.x, root);
+            // 左 / 右：纵向整列
+            BuildWallCol(root, "Wall_" + room.Id + "_left", yMin - 1, yMax + 1, xMin - 1, false,
+                DoorSpan(graph, room, Vector2Int.left), room.Center.y);
+            BuildWallCol(root, "Wall_" + room.Id + "_right", yMin - 1, yMax + 1, xMax, false,
+                DoorSpan(graph, room, Vector2Int.right), room.Center.y);
 
-            BuildWall(graph, room, Vector2Int.left,
-                new Vector2(c.x - halfW - 0.5f, c.y - halfH - 0.5f),
-                new Vector2(c.x - halfW - 0.5f, c.y + halfH + 0.5f),
-                false, c.y, root);
-
-            BuildWall(graph, room, Vector2Int.right,
-                new Vector2(c.x + halfW + 0.5f, c.y - halfH - 0.5f),
-                new Vector2(c.x + halfW + 0.5f, c.y + halfH + 0.5f),
-                false, c.y, root);
-
-            // 四角墙角块：给两面墙的交界一个明确收口（墙体本身已覆盖碰撞，这里只加视觉）
-            float cornerX = halfW + 0.5f;
-            float cornerY = halfH + 0.5f;
-            CreateCorner(root, "Corner_" + room.Id + "_NE", new Vector2(c.x + cornerX, c.y + cornerY));
-            CreateCorner(root, "Corner_" + room.Id + "_NW", new Vector2(c.x - cornerX, c.y + cornerY));
-            CreateCorner(root, "Corner_" + room.Id + "_SE", new Vector2(c.x + cornerX, c.y - cornerY));
-            CreateCorner(root, "Corner_" + room.Id + "_SW", new Vector2(c.x - cornerX, c.y - cornerY));
+            // 四角墙角块（压在墙砖之上，给交界一个收口）
+            CreateCorner(root, "Corner_" + room.Id + "_NE", new Vector2(xMax + 0.5f, yMax + 0.5f));
+            CreateCorner(root, "Corner_" + room.Id + "_NW", new Vector2(xMin - 0.5f, yMax + 0.5f));
+            CreateCorner(root, "Corner_" + room.Id + "_SE", new Vector2(xMax + 0.5f, yMin - 0.5f));
+            CreateCorner(root, "Corner_" + room.Id + "_SW", new Vector2(xMin - 0.5f, yMin - 0.5f));
         }
 
-        /// <summary>房间四角的墙角块（1×1），画在墙体之上做交界收口；碰撞由墙块本身负责。</summary>
-        private static void CreateCorner(Transform root, string name, Vector2 center)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(root, false);
-            go.transform.position = center;
-
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.CornerTile();
-            sr.sortingOrder = -49;
-        }
-
-        /// <summary>查某个方向上的门宽；没有邻居则返回 0（整面墙）。</summary>
-        private static int DoorWidth(RoomGraph graph, RoomNode room, Vector2Int dir)
+        /// <summary>查某个方向的门宽（砖块数）；没有邻居返回 0。</summary>
+        private static int DoorSpan(RoomGraph graph, RoomNode room, Vector2Int dir)
         {
             Vector2Int targetCell = room.Cell + dir;
             foreach (int nb in room.Neighbors)
@@ -233,104 +191,143 @@ namespace Kitbash.Map
             return 0;
         }
 
-        private static void BuildWall(RoomGraph graph, RoomNode room, Vector2Int dir,
-            Vector2 a, Vector2 b, bool horizontal, float doorCenter, Transform root)
+        // ---------------- 墙体 ----------------
+
+        /// <summary>横向墙排：cells 从 cellStart（含）到 cellEnd（不含），固定在第 row 格；doorWidth>0 时在 doorCenter 处留洞。</summary>
+        private static void BuildWallRow(Transform root, string name, int cellStart, int cellEnd, int row,
+            bool horizontal, int doorWidth, float doorCenter)
         {
-            int doorWidth = DoorWidth(graph, room, dir);
-            string name = "Wall_" + room.Id + "_" + dir.x + "_" + dir.y;
-            BuildWallLine(root, name, a, b, horizontal, doorCenter, doorWidth);
+            foreach (var seg in SplitByDoor(cellStart, cellEnd, doorWidth, doorCenter))
+            {
+                SpawnWallBlock(root, name, horizontal, seg.x, seg.y, row);
+            }
         }
 
-        /// <summary>沿一条线画墙；doorWidth>0 时在 doorCenter 处留出门洞。</summary>
-        private static void BuildWallLine(Transform root, string name, Vector2 a, Vector2 b,
-            bool horizontal, float doorCenter, int doorWidth)
+        private static void BuildWallCol(Transform root, string name, int cellStart, int cellEnd, int col,
+            bool horizontal, int doorWidth, float doorCenter)
         {
-            const float thickness = 1f;
-            float lo = horizontal ? Mathf.Min(a.x, b.x) : Mathf.Min(a.y, b.y);
-            float hi = horizontal ? Mathf.Max(a.x, b.x) : Mathf.Max(a.y, b.y);
-            float fixedAxis = horizontal ? a.y : a.x;
+            foreach (var seg in SplitByDoor(cellStart, cellEnd, doorWidth, doorCenter))
+            {
+                // 竖墙：长度沿 Y，固定列号是 col → horizontal 必须为 false
+                SpawnWallBlock(root, name, false, seg.x, seg.y, col);
+            }
+        }
+
+        /// <summary>把 [start,end) 按门洞切成 1~2 段，返回 (from,to) 列表。门洞对齐到整格。</summary>
+        private static System.Collections.Generic.List<Vector2Int> SplitByDoor(int start, int end, int doorWidth, float doorCenter)
+        {
+            var result = new System.Collections.Generic.List<Vector2Int>(2);
 
             if (doorWidth <= 0)
             {
-                Vector2 center = horizontal
-                    ? new Vector2((lo + hi) * 0.5f, fixedAxis)
-                    : new Vector2(fixedAxis, (lo + hi) * 0.5f);
-                Vector2 size = horizontal ? new Vector2(hi - lo, thickness) : new Vector2(thickness, hi - lo);
-                CreateWallBlock(root, name, center, size);
-                return;
+                result.Add(new Vector2Int(start, end));
+                return result;
             }
 
-            float gap0 = doorCenter - doorWidth * 0.5f;
-            float gap1 = doorCenter + doorWidth * 0.5f;
+            int half = doorWidth / 2;
+            int gap0 = Mathf.RoundToInt(doorCenter) - half;
+            int gap1 = gap0 + doorWidth;
 
-            if (gap0 - lo > 0.2f)
+            if (gap0 > start) result.Add(new Vector2Int(start, Mathf.Min(gap0, end)));
+            if (gap1 < end) result.Add(new Vector2Int(Mathf.Max(gap1, start), end));
+            return result;
+        }
+
+        /// <summary>
+        /// 生成一段墙：逐格铺墙砖 + 一个覆盖整段的 BoxCollider2D（碰撞不随砖数变多）。
+        /// horizontal=true 表示这一段的长度沿 X（行号是 row），false 表示沿 Y（列号是 col 参数）。
+        /// </summary>
+        private static void SpawnWallBlock(Transform root, string name, bool horizontal, int from, int to, int fixedIndex)
+        {
+            if (to <= from) return;
+
+            RectInt cells = horizontal
+                ? new RectInt(from, fixedIndex, to - from, 1)
+                : new RectInt(fixedIndex, from, 1, to - from);
+
+            SpawnTiles(root, name, cells, true, WallOrder);
+
+            // 碰撞：覆盖整段（比逐格加 Collider 省很多）
+            var go = new GameObject(name + "_Col");
+            go.transform.SetParent(root, false);
+            go.transform.position = new Vector2(cells.xMin + cells.width * 0.5f, cells.yMin + cells.height * 0.5f);
+            var col = go.AddComponent<BoxCollider2D>();
+            col.size = new Vector2(cells.width, cells.height);
+        }
+
+        // ---------------- 通道 ----------------
+
+        /// <summary>通道：地板 + 两侧墙；两端不封口，直接通进房间门洞。</summary>
+        private static void BuildCorridor(CorridorInfo corridor, Transform root)
+        {
+            Rect rect = corridor.WorldRect;
+            RectInt cells = ToCellRect(rect);
+            if (cells.width <= 0 || cells.height <= 0) return;
+
+            string tag = corridor.A + "_" + corridor.B;
+            SpawnTiles(root, "Corridor_" + tag, cells, false, FloorOrder);
+
+            if (corridor.Horizontal)
             {
-                float len = gap0 - lo;
-                Vector2 center = horizontal
-                    ? new Vector2((lo + gap0) * 0.5f, fixedAxis)
-                    : new Vector2(fixedAxis, (lo + gap0) * 0.5f);
-                Vector2 size = horizontal ? new Vector2(len, thickness) : new Vector2(thickness, len);
-                CreateWallBlock(root, name + "_a", center, size);
+                BuildWallRow(root, "CorridorWall_" + tag + "_top", cells.xMin, cells.xMax, cells.yMax, true, 0, 0);
+                BuildWallRow(root, "CorridorWall_" + tag + "_bottom", cells.xMin, cells.xMax, cells.yMin - 1, true, 0, 0);
             }
-            if (hi - gap1 > 0.2f)
+            else
             {
-                float len = hi - gap1;
-                Vector2 center = horizontal
-                    ? new Vector2((gap1 + hi) * 0.5f, fixedAxis)
-                    : new Vector2(fixedAxis, (gap1 + hi) * 0.5f);
-                Vector2 size = horizontal ? new Vector2(len, thickness) : new Vector2(thickness, len);
-                CreateWallBlock(root, name + "_b", center, size);
+                BuildWallCol(root, "CorridorWall_" + tag + "_left", cells.yMin, cells.yMax, cells.xMin - 1, true, 0, 0);
+                BuildWallCol(root, "CorridorWall_" + tag + "_right", cells.yMin, cells.yMax, cells.xMax, true, 0, 0);
             }
         }
 
-        private static void CreateWallBlock(Transform root, string name, Vector2 center, Vector2 size)
+        // ---------------- 铺砖 ----------------
+
+        /// <summary>
+        /// 在整数格范围内逐格铺砖。每格一个 SpriteRenderer，位置取格心（x+0.5, y+0.5），
+        /// 砖块永远完整、彼此严丝合缝；变体按格子坐标稳定散开，避免整片重复。
+        /// </summary>
+        private static void SpawnTiles(Transform parent, string name, RectInt cells, bool wall, int sortingOrder)
+        {
+            if (cells.width <= 0 || cells.height <= 0) return;
+
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+
+            for (int y = cells.yMin; y < cells.yMax; y++)
+            {
+                for (int x = cells.xMin; x < cells.xMax; x++)
+                {
+                    var go = new GameObject("t");
+                    go.transform.SetParent(root.transform, false);
+                    go.transform.position = new Vector3(x + 0.5f, y + 0.5f, 0f);
+
+                    var sr = go.AddComponent<SpriteRenderer>();
+                    int variant = PixelArt.VariantIndex(x * 73856093 ^ y * 19349663);
+                    sr.sprite = wall ? PixelArt.WallTile(variant) : PixelArt.FloorTile(variant);
+                    sr.sortingOrder = sortingOrder;
+                }
+            }
+        }
+
+        /// <summary>房间四角的墙角块（1×1），画在墙体之上做交界收口；碰撞由墙段负责。</summary>
+        private static void CreateCorner(Transform root, string name, Vector2 center)
         {
             var go = new GameObject(name);
             go.transform.SetParent(root, false);
             go.transform.position = center;
 
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.WallTile(PixelArt.VariantIndex(name));
-            sr.drawMode = SpriteDrawMode.Tiled;
-            sr.tileMode = SpriteTileMode.Continuous;
-            sr.size = size;
-            sr.sortingOrder = -50;
-
-            var col = go.AddComponent<BoxCollider2D>();
-            col.size = size;
+            sr.sprite = PixelArt.CornerTile();
+            sr.sortingOrder = CornerOrder;
         }
 
-        /// <summary>通道：地板 + 两侧墙；两端不封口，直接通进房间门洞。</summary>
-        private static void BuildCorridor(CorridorInfo corridor, Transform root)
+        /// <summary>世界矩形 → 整数格子矩形（四舍五入到最近的格边界，避免半块砖）。</summary>
+        private static RectInt ToCellRect(Rect rect)
         {
-            Rect rect = corridor.WorldRect;
-
-            var floor = new GameObject("Corridor_" + corridor.A + "_" + corridor.B);
-            floor.transform.SetParent(root, false);
-            floor.transform.position = rect.center;
-            var sr = floor.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.FloorTile(corridor.A * 2 + corridor.B);
-            sr.drawMode = SpriteDrawMode.Tiled;
-            sr.tileMode = SpriteTileMode.Continuous;
-            sr.size = rect.size;
-            sr.sortingOrder = -100;
-
-            string tag = corridor.A + "_" + corridor.B;
-            if (corridor.Horizontal)
-            {
-                CreateWallBlock(root, "CorridorWall_" + tag + "_top",
-                    new Vector2(rect.center.x, rect.yMax + 0.5f), new Vector2(rect.width, 1f));
-                CreateWallBlock(root, "CorridorWall_" + tag + "_bottom",
-                    new Vector2(rect.center.x, rect.yMin - 0.5f), new Vector2(rect.width, 1f));
-            }
-            else
-            {
-                CreateWallBlock(root, "CorridorWall_" + tag + "_left",
-                    new Vector2(rect.xMin - 0.5f, rect.center.y), new Vector2(1f, rect.height));
-                CreateWallBlock(root, "CorridorWall_" + tag + "_right",
-                    new Vector2(rect.xMax + 0.5f, rect.center.y), new Vector2(1f, rect.height));
-            }
+            int x0 = Mathf.RoundToInt(rect.xMin);
+            int y0 = Mathf.RoundToInt(rect.yMin);
+            int x1 = Mathf.RoundToInt(rect.xMax);
+            int y1 = Mathf.RoundToInt(rect.yMax);
+            return new RectInt(x0, y0, Mathf.Max(0, x1 - x0), Mathf.Max(0, y1 - y0));
         }
     }
 }
-

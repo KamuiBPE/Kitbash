@@ -35,7 +35,10 @@ namespace Kitbash
         private TMP_Text _hpText, _techText, _healText, _bossText;
         private TMP_Text _weaponLabel, _infoLabel, _goldLabel, _lobbyLabel, _promptLabel;
 
-        private const float BarsWidth = 150f;
+        private const float BarsWidth = 90f;   // 反馈 #3：原来的 150 → 60%
+        private const float BarHeight = 16f;   // 12 号数字的行高正好 16，再矮就会夹字
+        private const float BarY2 = 23f;
+        private const float BarY3 = 41f;
 
         public void Bind(PlayerController player) => _player = player;
         public void BindCombat(PlayerCombat combat) => _combat = combat;
@@ -82,11 +85,11 @@ namespace Kitbash
             UIRoot.Stretch(_hudRoot);
 
             // 左上：生命 / 技力 / 回血充能
-            // 注意：像素字体的锐利尺寸是 12 Canvas 单位（1080p 下 36px），字号不能再小，
-            // 所以三条血条的高度必须容得下 12 号字（含 TMP 行高），否则文字会被裁切。
-            _hpFill = MakeBar("HpBar", 5f, 5f, BarsWidth, 18f, new Color(0.78f, 0.18f, 0.18f), out _hpText);
-            _techFill = MakeBar("TechBar", 5f, 26f, BarsWidth, 16f, new Color(0.28f, 0.55f, 0.95f), out _techText);
-            _healFill = MakeBar("HealBar", 5f, 45f, 180f, 14f, new Color(0.95f, 0.6f, 0.2f), out _healText);
+            // 反馈 #3：三条一样长、整体缩到原来的 60%，条内只显示数字不显示中文。
+            // 像素字体的数字最小锐利字号是 12 Canvas 单位，所以条高取 14 刚好容得下数字。
+            _hpFill = MakeBar("HpBar", 5f, 5f, BarsWidth, BarHeight, new Color(0.78f, 0.18f, 0.18f), out _hpText);
+            _techFill = MakeBar("TechBar", 5f, BarY2, BarsWidth, BarHeight, new Color(0.28f, 0.55f, 0.95f), out _techText);
+            _healFill = MakeBar("HealBar", 5f, BarY3, BarsWidth, BarHeight, new Color(0.95f, 0.6f, 0.2f), out _healText);
 
             // 面板数值
             var statsRoot = UIBuilder.Node(_hudRoot, "WeaponStats");
@@ -180,7 +183,8 @@ namespace Kitbash
             var root = UIBuilder.Node(_hudRoot, name);
             UIBuilder.PlaceTopLeft(root, x, y, w, h);
 
-            var back = UIBuilder.Solid(root, "Back", new Color(0f, 0f, 0f, 0.72f));
+            // 底框用格子图而不是纯黑：空条（比如回血 0/10）在暗色地板上也要看得见
+            var back = UIBuilder.Box(root, "Back", UISprites.Slot);
             UIRoot.Stretch(back.rectTransform);
 
             var fill = UIBuilder.Solid(root, "Fill", color);
@@ -206,13 +210,14 @@ namespace Kitbash
             if (_combat != null && _combat.Health != null)
             {
                 _hpFill.fillAmount = Mathf.Clamp01(_combat.Health.Current / (float)_combat.Health.Max);
-                _hpText.text = string.Format("生命 {0} / {1}", _combat.Health.Current, _combat.Health.Max);
+                // 反馈 #3：条内只要数字，不要中文
+                _hpText.text = _combat.Health.Current + "/" + _combat.Health.Max;
 
                 _techFill.fillAmount = Mathf.Clamp01(_combat.Tech / (float)_combat.MaxTech);
-                _techText.text = string.Format("技力 {0} / {1}", _combat.Tech, _combat.MaxTech);
+                _techText.text = _combat.Tech + "/" + _combat.MaxTech;
 
                 _healFill.fillAmount = Mathf.Clamp01(_combat.HealEnergy / 10f);
-                _healText.text = string.Format("回血充能 {0} / 10", _combat.HealEnergy);
+                _healText.text = _combat.HealEnergy + "/10";
 
                 _weaponLabel.text = _weaponInfo;
             }

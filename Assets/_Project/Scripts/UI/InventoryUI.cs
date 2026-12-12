@@ -103,9 +103,8 @@ namespace Kitbash.UI
             UIRoot.Stretch(rt);
             _root = rt.gameObject;
 
-            // 背景：暗色遮罩（原来的噪点雾化在 uGUI 里用半透明深色替代，观感一致且更省）
-            var dim = UIBuilder.Solid(rt, "Dim", new Color(0.04f, 0.05f, 0.07f, 0.86f));
-            UIRoot.Stretch(dim.rectTransform);
+            // 反馈 #11：去掉雾化/遮罩层，直接叠在场景上
+            // （原来 IMGUI 版是低分辨率噪点 + 暗罩，uGUI 版改成了半透明深色，用户反馈效果差，整层删除）
 
             // 标题
             var titleRoot = UIBuilder.Node(rt, "Title");

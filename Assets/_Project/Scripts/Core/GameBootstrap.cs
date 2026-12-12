@@ -1265,7 +1265,10 @@ namespace Kitbash
         {
             var go = new GameObject("Player");
 
-            var sr = go.AddComponent<SpriteRenderer>();
+            // 人物贴图放在独立的 Body 子节点里：闪避翻滚只转 Body，挂在根节点上的武器不跟着转（反馈 #8）
+            var body = new GameObject("Body");
+            body.transform.SetParent(go.transform, false);
+            var sr = body.AddComponent<SpriteRenderer>();
             sr.sortingOrder = 10;
 
             var rb = go.AddComponent<Rigidbody2D>();

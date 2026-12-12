@@ -11,7 +11,7 @@ namespace Kitbash
     {
         [Header("移动手感")]
         [Tooltip("最大移动速度（单位/秒）")]
-        public float moveSpeed = 4.2f;
+        public float moveSpeed = 5f;
         [Tooltip("起步加速度（越大越跟手）")]
         public float acceleration = 40f;
         [Tooltip("松开按键后的减速度")]
@@ -29,6 +29,8 @@ namespace Kitbash
 
         private Rigidbody2D _rb;
         private SpriteRenderer _sr;
+        /// <summary>人物贴图所在的节点：翻滚只转它，武器不跟随（反馈 #8）。</summary>
+        private Transform _visual;
         private Sprite _idle;
         private Sprite[] _walkFrames;
 
@@ -53,6 +55,7 @@ namespace Kitbash
         {
             _rb = GetComponent<Rigidbody2D>();
             _sr = GetComponentInChildren<SpriteRenderer>();
+            _visual = _sr != null ? _sr.transform : null;
 
             _walkFrames = new[]
             {
@@ -118,13 +121,20 @@ namespace Kitbash
             {
                 _dodgeTimer -= Time.deltaTime;
                 float t = 1f - Mathf.Clamp01(_dodgeTimer / dodgeDuration);
-                // 翻滚：整张贴图绕 Z 轴转一圈
-                transform.rotation = Quaternion.Euler(0f, 0f, -360f * t);
+                // 翻滚：只转人物贴图（Body 子节点），武器挂在根节点上因此不跟着滚动（反馈 #8）
+                if (_visual != null && _visual != transform)
+                {
+                    _visual.localRotation = Quaternion.Euler(0f, 0f, -360f * t);
+                }
+                else
+                {
+                    transform.rotation = Quaternion.Euler(0f, 0f, -360f * t);
+                }
 
                 if (_dodgeTimer <= 0f)
                 {
                     _dodging = false;
-                    transform.rotation = Quaternion.identity;
+                    ResetVisualRotation();
                     if (_charges <= 0) _rechargeTimer = dodgeRechargeDelay;
                 }
             }
@@ -144,6 +154,13 @@ namespace Kitbash
             _dodging = true;
             _dodgeTimer = dodgeDuration;
             _charges--;
+            ResetVisualRotation();
+        }
+
+        /// <summary>把翻滚旋转复位（只动人物贴图节点，不碰根节点朝向）。</summary>
+        private void ResetVisualRotation()
+        {
+            if (_visual != null && _visual != transform) _visual.localRotation = Quaternion.identity;
             transform.rotation = Quaternion.identity;
         }
 
