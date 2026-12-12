@@ -298,3 +298,16 @@ IMGUI 的 `OnGUI` 画出来的东西不在 UI 层级里，Pipeline / 编辑器�
 **v1.6 验证**：构建 errors=0；-autotest 24 张通过；Player.log 异常 0
 
 **仍未替换（程序化占位）**：Boss、传送门、宝箱、篝火/商人、宝石、锁、武器图标、特效。
+
+## v1.7 — Boss 替换（2026-12-12）
+
+- Boss 从程序化红色恶魔换成 **DCSS CC0 的 `mon/unique/cerebov.png`**。
+- 原图 32×48，在 PPU 32 下只有 1×1.5 单位（比原来 2×2 的 Boss 还小），
+  所以用最近邻 **2 倍整数放大到 64×96**（渲染为 2×3 单位），像素整块放大、不糊也不重绘。
+- 产出 `Resources/Art/Boss/boss.png`；`PixelArt.BossSpriteBig()` 改为先加载真实素材，缺失回退原程序化占位。
+- 注意：Boss 图块在 DCSS 的 `mon/unique/` 子目录里，不是 `mon/` 根目录。
+
+**v1.7 验证**：构建 errors=0；-autotest 24 张通过；Player.log 异常 0
+（顺带确认反馈 #4：实机截图里生命显示 65/70，装备带来的上限加成已生效）
+
+**仍未替换（程序化占位）**：传送门、宝箱、篝火/商人、宝石、锁、武器图标、特效。

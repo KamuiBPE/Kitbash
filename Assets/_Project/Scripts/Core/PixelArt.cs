@@ -490,9 +490,12 @@ namespace Kitbash
             }, new Vector2(0.5f, 0.5f));
         }
 
-        /// <summary>64×64 Boss 占位：红黑恶魔 + 金色眼睛。</summary>
+        /// <summary>Boss：优先用 Resources/Art/Boss/boss（DCSS CC0 的 cerebov 2× 放大），缺失回退程序化红黑恶魔。</summary>
         public static Sprite BossSpriteBig()
         {
+            var art = LoadArt("Art/Boss/boss");
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 body = new Color32(0x9A, 0x24, 0x24, 0xFF);
             Color32 dark = new Color32(0x5A, 0x14, 0x14, 0xFF);

@@ -36,6 +36,9 @@ OUT = os.path.join(PROJ, "Assets", "_Project", "Resources", "Art", "Tiles")
 # 主角 4 帧输出目录
 PLAYER_OUT = os.path.join(PROJ, "Assets", "_Project", "Resources", "Art", "Player")
 
+# Boss 输出目录
+BOSS_OUT = os.path.join(PROJ, "Assets", "_Project", "Resources", "Art", "Boss")
+
 # 每通道的仿射映射系数 (a, b)：out = a*in + b
 # 目标：地面典型亮度 ≈56（v1.2 地板 #323846），墙体 ≈82（v1.2 墙体 #4E5564 ≈85），
 # 并带一点蓝偏以延续工程原有的蓝灰基调。
@@ -111,7 +114,26 @@ def main():
     print("主角 4 帧踏步：")
     build_player_frames(os.path.join(SRC, "player.png"), PLAYER_OUT)
 
+    print("Boss：")
+    build_boss(os.path.join(SRC, "boss.png"), BOSS_OUT)
+
     print("完成 ->", OUT)
+
+
+def build_boss(src_path, out_dir):
+    """
+    把 32x48 的魔王图块按 2 倍整数放大成 64x96 作为 Boss。
+
+    为什么放大：游戏里 Boss 要明显比小怪大才有压迫感，原图 32x48 在 PPU 32 下只有 1x1.5 单位，
+    比现在 2x2 的 Boss 还小。用最近邻整数 2 倍放大到 64x96（渲染为 2x3 单位），
+    像素是整块放大，不会糊。
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    im = Image.open(src_path).convert("RGBA")
+    big = im.resize((im.width * 2, im.height * 2), Image.NEAREST)
+    out = os.path.join(out_dir, "boss.png")
+    big.save(out)
+    print(f"  {im.size} -> {big.size} -> {out}")
 
 
 def build_player_frames(src_path, out_dir):
