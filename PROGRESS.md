@@ -259,3 +259,28 @@ IMGUI 的 `OnGUI` 画出来的东西不在 UI 层级里，Pipeline / 编辑器�
 - 背包的雾化背景改成半透明深色遮罩（uGUI 下做毛玻璃成本高，观感接近）。
 - 小地图符号仍是字母 S/E/M/C/B（沿用原简化）。
 - 验收文档仍是 v1.0，未更新到 v1.4。
+
+## 反馈修正 v1.5 — 第三轮 11 条（2026-12-12）
+
+1. **移速** 4.2 → 5.0
+2. **普攻三段连招**：点一次出一段，0.5s 窗口内再点出下一段，超时回第一段（原来是一次点击自动连打三下）
+3. **HUD 三条等长**（150 → 90 单位 ≈60%），条内只显示数字，去掉中文；空条改用格子框做底
+4. **修复生命加成不生效**：部件/宝石的 `BonusHealth` 原来只在 `SetWeapon` 时写一次 `Health`，
+   之后 `InventoryModel.Recalculate()` 没人通知。改为 `PlayerCombat` 每帧同步上限，
+   且在 `timeScale=0`（背包打开）时也执行；上限提高时同步补当前血量。
+5. **字体**：排查了 RASTER_HINTED / RASTER / SDFAA 三种烘焙 + extraPadding + 负 margin。
+   RASTER（无 hinting）会把字形横向切片，SDFAA 糊掉像素硬边，extraPadding 在位图字体上同样切片 →
+   **保留 RASTER_HINTED、不开 extraPadding**，血条高度调到 16 避免夹字。用户报的“底部被切”我未能在截图中复现，留待复验。
+6. **右键点按重击**：0.3s 术中动作 + 0.3s 后摇（后摇期间不能再次出手）
+7. **蓄力**：0.5s 起蓄、1.5s 蓄满
+8. **闪避**：翻滚只转人物 `Body` 子节点，武器不跟随
+9. **Unity Hub**：`F:\U Project\Kitbash` 已写入 Unity Hub 的 `projects-v1.json`（原文件已备份）；
+   GitHub 已推送；GitHub Desktop 需手动 Add local repository（GUI 无法脚本化）
+10. **地图逐格铺砖**：废弃 `SpriteDrawMode.Tiled` 拉伸，改为每格一个 SpriteRenderer（格心 x+0.5）；
+    房间宽高改偶数、通道宽固定 6，保证四边与门洞对齐；修 `BuildWallCol` 把竖墙当横排的 bug（左侧墙缺失）
+11. **背包去雾化**：删掉遮罩层
+
+**v1.5 验证**：构建 errors=0；-autotest 24 张通过；Player.log 异常 0；MapValidation 900 层 0 失败
+
+**v1.5 遗留**：地图逐格铺砖后单层 GameObject 数量上升（约 2000+），如需优化可换 Tilemap；
+主角仍为程序化占位图。
