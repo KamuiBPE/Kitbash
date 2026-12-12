@@ -98,7 +98,8 @@ namespace Kitbash.EditorTools
                 var boss = g.Get(g.BossId);
                 int dist = Mathf.Abs(boss.Cell.x - spawn.Cell.x) + Mathf.Abs(boss.Cell.y - spawn.Cell.y);
                 if (dist == 1) return "Boss 与出生点十字相邻";
-                if (IsCritical(g, g.BossId)) return "Boss 在必经之路上";
+                // 反馈 #2：第三层没有出口房，此时不校验「Boss 是否在必经之路上」
+                if (g.ExitId >= 0 && IsCritical(g, g.BossId)) return "Boss 在必经之路上";
             }
             else if (g.BossId >= 0)
             {

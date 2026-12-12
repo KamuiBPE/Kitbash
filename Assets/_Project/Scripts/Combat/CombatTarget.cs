@@ -17,6 +17,10 @@ namespace Kitbash.Combat
         private float _flashTimer;
         private Color _baseColor = Color.white;
 
+        // 击退（反馈 #9）：敌人没有 Rigidbody2D，靠一个短时间的速度衰减来位移
+        private Vector2 _knockVelocity;
+        private float _knockTime;
+
         private void Awake()
         {
             if (Health == null) Health = GetComponent<Health>();
@@ -27,7 +31,7 @@ namespace Kitbash.Combat
         private void OnEnable() => All.Add(this);
         private void OnDisable() => All.Remove(this);
 
-        /// <summary>受击：扣血 + 短暂变红。</summary>
+        /// <summary>受击：扣血 + 短暂闪白（flashColor 允许 &gt;1，靠 SpriteRenderer 的颜色乘法提亮成白色）。</summary>
         public void Hurt(int damage, Color flashColor)
         {
             if (Health == null || Health.IsDead) return;
@@ -35,15 +39,37 @@ namespace Kitbash.Combat
             if (Renderer != null)
             {
                 Renderer.color = flashColor;
-                _flashTimer = 0.12f;
+                _flashTimer = FlashDuration;
             }
+        }
+
+        /// <summary>闪白持续时长。</summary>
+        private const float FlashDuration = 0.1f;
+
+        /// <summary>施加击退：direction 为从攻击者指向自己的方向。</summary>
+        public void ApplyKnockback(Vector2 direction, float distance, float duration = 0.12f)
+        {
+            if (direction.sqrMagnitude < 0.0001f) return;
+            _knockVelocity = direction.normalized * (distance / Mathf.Max(0.02f, duration));
+            _knockTime = Mathf.Max(_knockTime, duration);
         }
 
         private void Update()
         {
-            if (_flashTimer <= 0f) return;
-            _flashTimer -= Time.deltaTime;
-            if (_flashTimer <= 0f && Renderer != null) Renderer.color = _baseColor;
+            // 闪白恢复
+            if (_flashTimer > 0f)
+            {
+                _flashTimer -= Time.deltaTime;
+                if (_flashTimer <= 0f && Renderer != null) Renderer.color = _baseColor;
+            }
+
+            // 击退位移
+            if (_knockTime > 0f)
+            {
+                float dt = Mathf.Min(Time.deltaTime, _knockTime);
+                _knockTime -= Time.deltaTime;
+                transform.position += (Vector3)(_knockVelocity * dt);
+            }
         }
     }
 

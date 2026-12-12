@@ -98,18 +98,22 @@ namespace Kitbash.Map
             }
             if (leaves.Count == 0) return null;
 
+            // 反馈 #2：第三层是最后一层且有 Boss，不设出口房 —— 打完 Boss 直接进结算。
             int exitId = -1;
-            int best = -1;
-            foreach (int leaf in leaves)
+            if (layer != 3)
             {
-                int d = Manhattan(cells[leaf]);
-                if (d > best)
+                int best = -1;
+                foreach (int leaf in leaves)
                 {
-                    best = d;
-                    exitId = leaf;
+                    int d = Manhattan(cells[leaf]);
+                    if (d > best)
+                    {
+                        best = d;
+                        exitId = leaf;
+                    }
                 }
+                if (exitId < 0) return null;
             }
-            if (exitId < 0) return null;
 
             // 4) 其它叶子补一条边，保证非出口房间度数 2~4
             foreach (int leaf in leaves)
@@ -154,8 +158,12 @@ namespace Kitbash.Map
                 {
                     if (i == 0 || i == exitId) continue;
                     if (Manhattan(cells[i]) == 1) continue;
-                    if (!relaxBoss && IsOnCriticalPath(i, 0, exitId, neighbors)) continue;
-                    if (relaxBoss && IsOnShortestPath(i, 0, exitId, neighbors)) continue;
+                    // 没有出口房（第三层）时不存在「必经之路」，只需满足不在出生点隔壁
+                    if (exitId >= 0)
+                    {
+                        if (!relaxBoss && IsOnCriticalPath(i, 0, exitId, neighbors)) continue;
+                        if (relaxBoss && IsOnShortestPath(i, 0, exitId, neighbors)) continue;
+                    }
                     candidates.Add(i);
                 }
                 if (candidates.Count == 0) return null;
@@ -183,7 +191,7 @@ namespace Kitbash.Map
             graph.ExitId = exitId;
             graph.BossId = bossId;
             graph.Rooms[0].Type = RoomType.Spawn;
-            graph.Rooms[exitId].Type = RoomType.Exit;
+            if (exitId >= 0) graph.Rooms[exitId].Type = RoomType.Exit;
             if (bossId >= 0) graph.Rooms[bossId].Type = RoomType.Boss;
 
             // 8) 分配商人/宝箱/怪物房
@@ -320,7 +328,8 @@ namespace Kitbash.Map
                 var boss = graph.Get(graph.BossId);
                 int distToSpawn = Mathf.Abs(boss.Cell.x - spawn.Cell.x) + Mathf.Abs(boss.Cell.y - spawn.Cell.y);
                 if (distToSpawn == 1) return false;
-                if (OnCriticalPath(graph, graph.BossId)) return false;
+                // 第三层没有出口房，不存在「必经之路」这个概念
+                if (graph.ExitId >= 0 && OnCriticalPath(graph, graph.BossId)) return false;
             }
 
             return true;

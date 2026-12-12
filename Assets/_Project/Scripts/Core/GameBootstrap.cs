@@ -1278,7 +1278,8 @@ namespace Kitbash
             rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
 
             var col = go.AddComponent<CircleCollider2D>();
-            col.radius = 0.28f;
+            // 反馈 #8：玩家觉得太容易被怪打到，碰撞体积收到原来的 80%（0.28 → 0.224）
+            col.radius = 0.224f;
 
             _player = go.AddComponent<PlayerController>();
 
@@ -1307,7 +1308,9 @@ namespace Kitbash
         {
             var go = new GameObject("Weapon");
             go.transform.SetParent(_player.transform, false);
-            go.transform.localPosition = new Vector3(0.55f, 0.1f, 0f);
+            // 反馈 #4：挂点必须落在整数像素上（32 PPU），否则整把武器在旋转时抖/出缝。
+            // 0.5625 = 18/32，0.09375 = 3/32
+            go.transform.localPosition = new Vector3(0.5625f, 0.09375f, 0f);
 
             _weaponView = go.AddComponent<WeaponView>();
             _weaponView.Build();

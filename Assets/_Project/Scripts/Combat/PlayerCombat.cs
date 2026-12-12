@@ -229,11 +229,11 @@ namespace Kitbash.Combat
             switch (CurrentWeaponType())
             {
                 case WeaponType.KnightSword:
-                    // 剑气：150% 起，蓄满 250%，可穿过路径上的敌人
+                    // 反馈 #7：改成向鼠标方向发射一道有飞行速度的月牙剑气，沿途伤害（不再是瞬间的整条射线）
                     float mult = 1.5f + ratio;
-                    if (View != null) View.PlayThrust(dir, 0.6f, 0.15f);
-                    HitLine(transform.position, dir, 14f, 1.4f, mult, true);
-                    CombatVisuals.Wave(transform.position, dir, 14f, new Color(0.7f, 0.9f, 1f, 0.9f));
+                    if (View != null) View.PlaySwing(120f, 0.2f);
+                    CrescentWave.Spawn(transform.position, dir,
+                        CrescentRangePixels / PixelArt.PPU, mult, this);
                     break;
 
                 case WeaponType.Spear:
@@ -439,31 +439,57 @@ namespace Kitbash.Combat
                 var target = snapshot[i];
                 if (target == null || target.Health == null || target.Health.IsDead) continue;
                 if (!filter(target)) continue;
-
-                // 持盾怪正面格挡：伤害归零，不吸血不回技力
-                var blocker = target.GetComponent<IBlocksAttack>();
-                if (blocker != null && blocker.BlocksFrom(transform.position))
-                {
-                    CombatVisuals.Ring(target.transform.position, new Color(0.7f, 0.8f, 1f, 0.9f));
-                    continue;
-                }
-
-                bool wasDead = target.Health.IsDead;
-                target.Hurt(damage, new Color(1f, 0.4f, 0.4f, 1f));
-
-                int heal = DamageMath.LifestealHeal(damage, LifestealPercent);
-                if (heal > 0 && Health != null) Health.Heal(heal);
-
-                if (target.Health.IsDead && !wasDead)
-                {
-                    Tech = Mathf.Min(MaxTech, Tech + 5);
-                    HealEnergy = Mathf.Min(10, HealEnergy + 1);
-                }
-                else
-                {
-                    Tech = Mathf.Min(MaxTech, Tech + (heavy ? 2 : 1));
-                }
+                HitOne(target, damage, heavy);
             }
+        }
+
+        /// <summary>对单个目标结算一次命中（含格挡、吸血、技力、闪白、击退）。</summary>
+        private void HitOne(CombatTarget target, int damage, bool heavy)
+        {
+            // 持盾怪正面格挡：伤害归零，不吸血不回技力
+            var blocker = target.GetComponent<IBlocksAttack>();
+            if (blocker != null && blocker.BlocksFrom(transform.position))
+            {
+                CombatVisuals.Ring(target.transform.position, new Color(0.7f, 0.8f, 1f, 0.9f));
+                return;
+            }
+
+            bool wasDead = target.Health.IsDead;
+
+            // 反馈 #9：受击瞬间闪白。SpriteRenderer 的颜色是乘法，所以给 >1 的白把贴图提亮成白闪；
+            // 原来传的是暗红 (1, 0.4, 0.4)，在深色场景里几乎看不出来。
+            target.Hurt(damage, new Color(3f, 3f, 3f, 1f));
+
+            // 反馈 #9：击退，方向 = 从玩家指向目标
+            Vector2 away = (Vector2)target.transform.position - (Vector2)transform.position;
+            target.ApplyKnockback(away, KnockbackDistance);
+
+            int heal = DamageMath.LifestealHeal(damage, LifestealPercent);
+            if (heal > 0 && Health != null) Health.Heal(heal);
+
+            if (target.Health.IsDead && !wasDead)
+            {
+                Tech = Mathf.Min(MaxTech, Tech + 5);
+                HealEnergy = Mathf.Min(10, HealEnergy + 1);
+            }
+            else
+            {
+                Tech = Mathf.Min(MaxTech, Tech + (heavy ? 2 : 1));
+            }
+        }
+
+        /// <summary>击退距离：反馈 #9 给的「6 个像素格」= 6 / 32 = 0.1875 世界单位。觉得太轻改这里。</summary>
+        private const float KnockbackDistance = 6f / 32f;
+
+        /// <summary>月牙剑气射程（像素）。反馈 #7 指定 160 像素，先按这个试。</summary>
+        public const float CrescentRangePixels = 160f;
+
+        /// <summary>供飞行道具调用：对单个目标按倍率结算一次命中。</summary>
+        public void HitTargetDirect(CombatTarget target, float mult, bool heavy = true)
+        {
+            if (target == null || target.Health == null || target.Health.IsDead) return;
+            int damage = DamageMath.RollDamage(PanelAttack, mult * DamageMul);
+            HitOne(target, damage, heavy);
         }
 
         // ---------------- 工具 ----------------
@@ -473,16 +499,24 @@ namespace Kitbash.Combat
             return Weapon != null && Weapon.Parts[0] != null ? Weapon.Parts[0].Weapon : WeaponType.KnightSword;
         }
 
+        /// <summary>
+        /// 判定范围按「武器贴图实际长度」来定（反馈 #5）：
+        /// 四段部件各 0.5 单位 = 2.0，加上武器挂点离角色中心 0.55 ≈ 2.55 单位，
+        /// 所以普攻半径取 2.6、重击略远取 3.0，和画面上看到的刀身长度对齐。
+        /// </summary>
+        private const float MeleeReachNormal = 2.6f;
+        private const float MeleeReachHeavy = 3.0f;
+
         private Profile GetProfile()
         {
             switch (CurrentWeaponType())
             {
                 case WeaponType.Spear:
-                    return new Profile { NormalHits = 3, NormalArc = 90f, NormalRadius = 2.8f, Windup = 0.1f, Interval = 0.26f, HeavyArc = 180f, HeavyRadius = 2.8f, ChargeTime = 2f };
+                    return new Profile { NormalHits = 3, NormalArc = 90f, NormalRadius = MeleeReachNormal, Windup = 0.1f, Interval = 0.26f, HeavyArc = 180f, HeavyRadius = MeleeReachHeavy, ChargeTime = 2f };
                 case WeaponType.Axe:
-                    return new Profile { NormalHits = 3, NormalArc = 360f, NormalRadius = 2.0f, Windup = 0.18f, Interval = 0.34f, HeavyArc = 360f, HeavyRadius = 2.2f, ChargeTime = 1.5f };
+                    return new Profile { NormalHits = 3, NormalArc = 360f, NormalRadius = MeleeReachNormal, Windup = 0.18f, Interval = 0.34f, HeavyArc = 360f, HeavyRadius = MeleeReachHeavy, ChargeTime = 1.5f };
                 default:
-                    return new Profile { NormalHits = 3, NormalArc = 120f, NormalRadius = 2.2f, Windup = 0.12f, Interval = 0.28f, HeavyArc = 180f, HeavyRadius = 2.4f, ChargeTime = 2f };
+                    return new Profile { NormalHits = 3, NormalArc = 120f, NormalRadius = MeleeReachNormal, Windup = 0.12f, Interval = 0.28f, HeavyArc = 180f, HeavyRadius = MeleeReachHeavy, ChargeTime = 2f };
             }
         }
 

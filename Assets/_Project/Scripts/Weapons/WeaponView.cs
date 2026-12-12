@@ -10,8 +10,14 @@ namespace Kitbash.Weapons
     public class WeaponView : MonoBehaviour
     {
         private readonly SpriteRenderer[] _parts = new SpriteRenderer[4];
-        private readonly float[] _offsets = { 1.5f, 1.0f, 0.5f, 0f }; // 首/中/后/末，末在原点
+        /// <summary>
+        /// 四段的间距（反馈 #4）：部件是 16×16 = 0.5 单位，正好相切时旋转会因为亚像素而开出 1px 缝，
+        /// 所以每段收 1 像素（1/32）让它轻微重叠，缝就看不出来了。
+        /// </summary>
+        private const float PartSpacing = 15f / 32f;
+        private readonly float[] _offsets = { PartSpacing * 3f, PartSpacing * 2f, PartSpacing, 0f }; // 首/中/后/末，末在原点
         private WeaponRuntime _weapon;
+        private int _lastVersion = -1;
 
         private Vector2 _aim = Vector2.up;
         private float _swingTime = -1f;
@@ -50,6 +56,7 @@ namespace Kitbash.Weapons
         public void Refresh()
         {
             if (_weapon == null) return;
+            _lastVersion = _weapon.Version;
             for (int i = 0; i < 4; i++)
             {
                 var part = _weapon.Parts[i];
@@ -85,6 +92,10 @@ namespace Kitbash.Weapons
 
         private void Update()
         {
+            // 反馈 #3：背包里换部件/镶嵌宝石后，手上的武器外观要立刻跟着变。
+            // 用 WeaponRuntime.Version 做脏标记，任何改动路径（背包装备、交换、宝石、换整把武器）都能覆盖到。
+            if (_weapon != null && _weapon.Version != _lastVersion) Refresh();
+
             if (_thrusting)
             {
                 _thrustTime += Time.deltaTime / _thrustDuration;

@@ -39,9 +39,16 @@ namespace Kitbash.Weapons
             }
         }
 
+        /// <summary>
+        /// 每次 Recalculate 自增。表现层（WeaponView）靠它判断「装备变了、该重刷贴图」，
+        /// 不需要背包 UI 反向持有视图引用（反馈 #3）。
+        /// </summary>
+        public int Version { get; private set; }
+
         /// <summary>重新汇总四部位词条 + 已生效宝石。</summary>
         public void Recalculate()
         {
+            Version++;
             BonusHealth = 0;
             BonusAttack = 0;
             BonusDefensePercent = 0;

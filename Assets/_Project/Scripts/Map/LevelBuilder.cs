@@ -89,6 +89,9 @@ namespace Kitbash.Map
             portalSr.sortingOrder = 2;
 
             // 入口旁三个武器架
+            // 反馈 #1：不再用程序化图标，直接拿 16×16 的真素材，按「首 / 中 / 后 / 末」从上到下一段段摞好，
+            // 和局内手持武器的装配方式（WeaponView 的 offsets）保持一致。
+            var rackOffsets = new[] { 45f / 32f, 30f / 32f, 15f / 32f, 0f };   // 首在最上、末在最下，间距 15/32
             var rackPositions = new Vector3[3];
             for (int i = 0; i < 3; i++)
             {
@@ -97,9 +100,17 @@ namespace Kitbash.Map
                 display.transform.position = new Vector2(xMin + 4.5f, yMax - 2.5f - i * 2f);
                 rackPositions[i] = display.transform.position;
 
-                var displaySr = display.AddComponent<SpriteRenderer>();
-                displaySr.sprite = PixelArt.WeaponIcon(i);
-                displaySr.sortingOrder = 5;
+                var type = (Weapons.WeaponType)i;
+                for (int s = 0; s < 4; s++)
+                {
+                    var partGo = new GameObject("Part_" + (Weapons.PartSlot)s);
+                    partGo.transform.SetParent(display.transform, false);
+                    partGo.transform.localPosition = new Vector3(0f, rackOffsets[s], 0f);
+
+                    var partSr = partGo.AddComponent<SpriteRenderer>();
+                    partSr.sprite = Weapons.WeaponCatalog.LoadSprite(type, (Weapons.PartSlot)s, 16);
+                    partSr.sortingOrder = 5;
+                }
             }
 
             return new BuiltLobby
@@ -128,13 +139,20 @@ namespace Kitbash.Map
                 BuildCorridor(corridor, root);
             }
 
-            // 出口传送门：靠近按 F 进入下一层
-            var portal = new GameObject("Portal");
-            portal.transform.SetParent(root, false);
-            portal.transform.position = graph.Get(graph.ExitId).Center;
-            var portalSr = portal.AddComponent<SpriteRenderer>();
-            portalSr.sprite = PixelArt.PortalSprite();
-            portalSr.sortingOrder = 2;
+            // 出口传送门：靠近按 F 进入下一层。
+            // 反馈 #2：第三层是最后一层且有 Boss，不生成出口（ExitId < 0），此时 Portal 为 null，
+            // GameBootstrap 里对 _portal 已有空判断，所以「进入下一层」的交互自然不会出现。
+            Transform portal = null;
+            if (graph.ExitId >= 0)
+            {
+                var portalGo = new GameObject("Portal");
+                portalGo.transform.SetParent(root, false);
+                portalGo.transform.position = graph.Get(graph.ExitId).Center;
+                var portalSr = portalGo.AddComponent<SpriteRenderer>();
+                portalSr.sprite = PixelArt.PortalSprite();
+                portalSr.sortingOrder = 2;
+                portal = portalGo.transform;
+            }
 
             // 第三层 Boss 占位
             if (graph.BossId >= 0)
@@ -148,7 +166,8 @@ namespace Kitbash.Map
                 bossSr.sortingOrder = 8;
             }
 
-            return new BuiltLevel { Root = root, Portal = portal.transform };
+            // portal 在第三层为 null（没有出口），这里不能再写 portal.transform，否则空引用
+            return new BuiltLevel { Root = root, Portal = portal };
         }
 
         /// <summary>房间：地板 + 四边墙（相邻方向留出门洞）+ 四角墙角。</summary>

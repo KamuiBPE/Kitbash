@@ -89,11 +89,12 @@ namespace Kitbash.Combat
             Object.Destroy(go, 3f);
         }
 
-        /// <summary>圣剑坠落：落点处一个下落的剑影。</summary>
+        /// <summary>圣剑坠落：落点处一个下落的剑影。反馈 #6：整体放大 5 倍，让小地图/战斗里都看得清。</summary>
         public static void HolySword(Vector2 position, Color color)
         {
             var go = new GameObject("HolySword");
             go.transform.position = position + new Vector2(0f, 3f);
+            go.transform.localScale = Vector3.one * 5f;
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = PixelArt.SwordSprite();
             sr.color = color;

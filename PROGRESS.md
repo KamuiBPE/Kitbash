@@ -365,3 +365,24 @@ gem_0..7 各 16²、lock 12²。
 - 构建 `errors=0`
 - `-autotest` 24 张通过（autotest 本身就要从大厅走进传送门进地牢，端到端验证了连通性）
 - Player.log 异常 0
+
+## v1.11 — 第四轮 9 条反馈（2026-12-12）
+
+| # | 内容 | 做法 |
+|---|---|---|
+| 1 | 出生点武器架用 16×16 真素材 | 每把武器按「首/中/后/末」四段装配（与局内手持同一套 offsets），不再用程序化图标 |
+| 2 | 第三层不设出口房 | `MapGenerator` 第三层跳过出口选择（`ExitId = -1`）；`LevelBuilder` 无出口时不生成传送门；`Validate`/`MapValidation` 相应放宽 |
+| 3 | 换装备后局内武器外观不更新 | `WeaponRuntime` 增加 `Version`，每次 `Recalculate` 自增；`WeaponView` 每帧比对版本并重刷四段贴图 |
+| 4 | 武器旋转时轻微形变 | 挂点从 0.55 改到 18/32=0.5625（落在整数像素）；四段间距从 0.5 收到 15/32，让部件重叠 1px 消除接缝。**任意角度旋转产生的锯齿是像素画固有，无法彻底消除** |
+| 5 | 普攻判定比视觉小 | 判定半径改为按武器贴图长度推导：四段 2.0 + 挂点 0.55 ≈ 2.55，普攻取 2.6、重击取 3.0 |
+| 6 | 圣剑技能特效太小 | `CombatVisuals.HolySword` 整体放大 5 倍 |
+| 7 | 蓄力重击改月牙剑气 | 新增 `CrescentWave`：向鼠标方向飞行（16 单位/秒），沿途每个敌人各结算一次伤害，射程 160 像素（=5 单位，`PlayerCombat.CrescentRangePixels`） |
+| 8 | 主角碰撞体积 | `CircleCollider2D` 半径 0.28 → 0.224（80%） |
+| 9 | 怪物受击反馈 | 受击闪白：`Hurt` 的 flashColor 改为 (3,3,3)（颜色乘法提亮成白闪，原来是暗红看不出）；击退：新增 `CombatTarget.ApplyKnockback`，距离 6/32 单位（`PlayerCombat.KnockbackDistance`） |
+
+**过程中修掉的自身 bug**：`LevelBuilder.Build` 里 `Portal = portal.transform` 在没有出口的第三层会空引用，
+导致 autotest 卡死在第 21 张。已改为 `Portal = portal`。
+
+**v1.11 验证**：构建 errors=0；`MapValidation` 900 层 0 失败；`-autotest` 24 张通过；Player.log 异常 0
+
+**未在自动化中覆盖、需实机确认**：月牙剑气的手感与射程、闪白与击退的实际观感。

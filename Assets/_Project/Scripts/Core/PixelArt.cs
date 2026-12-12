@@ -334,6 +334,34 @@ namespace Kitbash
             }, new Vector2(0.5f, 0.5f));
         }
 
+        private static Sprite _crescent;
+
+        /// <summary>32×32 月牙剑气（骑士剑蓄力重击的飞行道具，反馈 #7）。外圆 - 偏移内圆 = 月牙。</summary>
+        public static Sprite CrescentSprite()
+        {
+            if (_crescent != null) return _crescent;
+
+            Color32 core = new Color32(0xC8, 0xE6, 0xFF, 0xF0);
+            Color32 edge = new Color32(0x78, 0xB4, 0xFF, 0xA8);
+            Color32 clear = new Color32(0, 0, 0, 0);
+
+            _crescent = MakeSprite(32, 32, (x, y) =>
+            {
+                float cx = x - 15.5f;
+                float cy = y - 15.5f;
+                float dOuter = Mathf.Sqrt(cx * cx + cy * cy);
+                // 内圆向右偏移，掏掉右侧，形成开口朝右的月牙
+                float ix = cx - 8f;
+                float dInner = Mathf.Sqrt(ix * ix + cy * cy);
+
+                if (dOuter > 15f) return clear;
+                if (dInner < 9f) return clear;
+                return dInner < 12f ? core : edge;
+            }, new Vector2(0.5f, 0.5f));
+
+            return _crescent;
+        }
+
         /// <summary>16×32 圣剑图标（技能二坠落用）。</summary>
         public static Sprite SwordSprite()
         {
