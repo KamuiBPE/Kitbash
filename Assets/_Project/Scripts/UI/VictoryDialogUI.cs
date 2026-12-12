@@ -1,16 +1,19 @@
 // VictoryDialogUI.cs
-// 作用：击败 Boss 后的结算弹窗——继续游玩（初始房重生）或返回主菜单（当前回大厅重开）。
-// 技巧：IMGUI 调试皮肤，M7 换成正式像素 UI；打开时 timeScale=0 暂停。
+// 作用：击败 Boss 后的结算弹窗——继续游玩（初始房重生）或返回主菜单（回大厅重开）。
+// 技巧：uGUI 版放在 DialogLayer；打开时 timeScale=0 暂停。根节点显隐由 IsOpen 控制。
+using TMPro;
 using UnityEngine;
 
 namespace Kitbash.UI
 {
-    /// <summary>Boss 击败弹窗。</summary>
+    /// <summary>Boss 击败弹窗（uGUI 版）。</summary>
     public class VictoryDialogUI : MonoBehaviour
     {
         public bool IsOpen { get; private set; }
 
         private GameBootstrap _boot;
+        private bool _built;
+        private GameObject _root;
 
         public void Open(GameBootstrap boot)
         {
@@ -33,50 +36,71 @@ namespace Kitbash.UI
             if (_boot != null) _boot.RestartToLobby();
         }
 
-        private void OnGUI()
+        private void Update()
         {
-            if (!IsOpen) return;
-
-            Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.7f));
-
-            var box = new Rect(Screen.width * 0.5f - 300f, Screen.height * 0.5f - 130f, 600f, 260f);
-            Fill(box, new Color(0.09f, 0.1f, 0.13f, 0.98f));
-            Outline(box, new Color(0.45f, 0.48f, 0.56f, 1f));
-
-            var title = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            title.normal.textColor = new Color(1f, 0.9f, 0.5f);
-            GUI.Label(new Rect(box.x + 20f, box.y + 20f, box.width - 40f, 48f), "击败 Boss！", title);
-
-            var body = new GUIStyle(GUI.skin.label) { fontSize = 32, alignment = TextAnchor.MiddleCenter, wordWrap = true };
-            body.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
-            GUI.Label(new Rect(box.x + 30f, box.y + 80f, box.width - 60f, 90f),
-                "若选择继续游玩，将在初始房重生。\n返回主菜单将结束本局。", body);
-
-            if (GUI.Button(new Rect(box.x + 40f, box.y + 180f, 240f, 46f), "继续游玩"))
+            if (!IsOpen)
             {
-                ContinueGame();
+                // 关闭后必须显式隐藏：uGUI 节点不会像 IMGUI 那样“不画就没了”
+                if (_root != null && _root.activeSelf) _root.SetActive(false);
+                return;
             }
-            if (GUI.Button(new Rect(box.x + 320f, box.y + 180f, 240f, 46f), "返回主菜单"))
-            {
-                MainMenu();
-            }
+
+            EnsureBuilt();
+            if (_root != null && !_root.activeSelf) _root.SetActive(true);
         }
 
-        private static void Fill(Rect r, Color c)
+        private void EnsureBuilt()
         {
-            Color old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = old;
-        }
+            if (_built) return;
+            _built = true;
 
-        private static void Outline(Rect r, Color c)
-        {
-            Fill(new Rect(r.x, r.y, r.width, 1), c);
-            Fill(new Rect(r.x, r.yMax - 1, r.width, 1), c);
-            Fill(new Rect(r.x, r.y, 1, r.height), c);
-            Fill(new Rect(r.xMax - 1, r.y, 1, r.height), c);
+            var uiRoot = UIRoot.Ensure(transform);
+            var rt = UIBuilder.Node(uiRoot.DialogLayer, "VictoryDialog");
+            UIRoot.Stretch(rt);
+            _root = rt.gameObject;
+
+            // 遮罩
+            var dim = UIBuilder.Solid(rt, "Dim", new Color(0f, 0f, 0f, 0.7f));
+            UIRoot.Stretch(dim.rectTransform);
+
+            // 面板
+            var panelRt = UIBuilder.Node(rt, "Panel");
+            panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRt.pivot = new Vector2(0.5f, 0.5f);
+            panelRt.anchoredPosition = Vector2.zero;
+            panelRt.sizeDelta = new Vector2(240f, 132f);
+            var panel = panelRt.gameObject.AddComponent<UnityEngine.UI.Image>();
+            panel.sprite = UISprites.Panel;
+            panel.type = UnityEngine.UI.Image.Type.Sliced;
+            panel.pixelsPerUnitMultiplier = 1f;
+            panel.raycastTarget = false;
+
+            // 标题
+            var titleRoot = UIBuilder.Node(panelRt, "Title");
+            UIBuilder.PlaceTopCenter(titleRoot, 12f, 220f, 28f);
+            var title = UIBuilder.Label(titleRoot, "Text", "击败 Boss！", 24f, UISprites.Accent,
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(title.rectTransform);
+
+            // 正文
+            var bodyRoot = UIBuilder.Node(panelRt, "Body");
+            UIBuilder.PlaceTopCenter(bodyRoot, 48f, 220f, 34f);
+            var body = UIBuilder.Label(bodyRoot, "Text",
+                "若选择继续游玩，将在初始房重生。\n返回主菜单将结束本局。",
+                12f, UISprites.TextDim, TextAlignmentOptions.Center);
+            body.enableWordWrapping = true;
+            UIRoot.Stretch(body.rectTransform);
+
+            // 按钮
+            var btnContinue = UIBuilder.TextButton(panelRt, "Continue", "继续游玩", 12f, out _, 104f, 26f);
+            UIBuilder.PlaceTopLeft((UnityEngine.RectTransform)btnContinue.transform, 12f, 94f, 104f, 26f);
+            btnContinue.onClick.AddListener(ContinueGame);
+
+            var btnMenu = UIBuilder.TextButton(panelRt, "MainMenu", "返回主菜单", 12f, out _, 104f, 26f);
+            UIBuilder.PlaceTopLeft((UnityEngine.RectTransform)btnMenu.transform, 124f, 94f, 104f, 26f);
+            btnMenu.onClick.AddListener(MainMenu);
+
+            _root.SetActive(IsOpen);
         }
     }
 }
-

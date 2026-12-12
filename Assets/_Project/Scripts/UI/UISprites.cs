@@ -31,6 +31,7 @@ namespace Kitbash.UI
         private static Sprite _buttonHover;
         private static Sprite _buttonPressed;
         private static Sprite _white;
+        private static Sprite _selectFrame;
 
         /// <summary>通用面板：深底 + 外亮边 + 内暗线。</summary>
         public static Sprite Panel => _panel ??= BuildFramed(PanelFill, PanelBorderLight, PanelBorderDark, 16);
@@ -44,6 +45,9 @@ namespace Kitbash.UI
 
         /// <summary>纯白小块：做进度条填充、遮罩、分隔线用，配合 Image.type=Filled 使用。</summary>
         public static Sprite White => _white ??= BuildSolid(Color.white, 4);
+
+        /// <summary>选中框：只有 2px 边框、中间全透明，用作格子的选中高亮（不会挡住图标）。</summary>
+        public static Sprite SelectFrame => _selectFrame ??= BuildFrameOnly(Accent, 16, 2);
 
         /// <summary>生成一张带 1px 内外描边的 9-slice 框。</summary>
         private static Sprite BuildFramed(Color fill, Color borderLight, Color borderDark, int size)
@@ -107,6 +111,32 @@ namespace Kitbash.UI
             tex.Apply(false, false);
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 1f, 0,
                 SpriteMeshType.FullRect);
+        }
+
+        /// <summary>只有边框、中间透明的 9-slice，用于选中高亮。</summary>
+        private static Sprite BuildFrameOnly(Color color, int size, int thickness)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                name = "ui_sel_frame"
+            };
+            var px = new Color32[size * size];
+            var clear = new Color32(0, 0, 0, 0);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    bool onBorder = x < thickness || y < thickness || x >= size - thickness || y >= size - thickness;
+                    px[y * size + x] = onBorder ? color : clear;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            var border = new Vector4(thickness, thickness, thickness, thickness);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 1f, 0,
+                SpriteMeshType.FullRect, border);
         }
     }
 }

@@ -1,12 +1,16 @@
 // InventoryUI.cs
-// 作用：M3 的背包界面——5x10 部件包、5x10 宝石包、四个装备位（各左右两格宝石槽），点选放置与右键销毁。
-// 技巧：IMGUI 调试皮肤，坐标按 1920x1080 设计后整体缩放；打开时 Time.timeScale=0 暂停游戏（10.5 的雏形）。
+// 作用：背包界面——5×10 部件包、5×10 宝石包、四个装备位（各左右两格宝石槽）、点选放置与右键销毁/出售。
+// 技巧：v1.4 从 IMGUI 迁到 uGUI。交互方式保持完全一致（左键选中再点目标放置、右键弹出菜单、悬停出提示），
+//       但鼠标事件改由 UiClickTarget + EventSystem 提供；单元格一次建好，打开期间每帧只刷图标与高亮状态。
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using Kitbash.Weapons;
 
 namespace Kitbash.UI
 {
-    /// <summary>背包界面（B 开关）。正式美术在 M7 替换，这里先保证交互与规则完整。</summary>
+    /// <summary>背包界面（B 开关）。</summary>
     public class InventoryUI : MonoBehaviour
     {
         public InventoryModel Model;
@@ -25,18 +29,43 @@ namespace Kitbash.UI
 
         private Selection _selected;
         private bool _open;
-        private float _scale = 1f;
-        private GUIStyle _label;
-        private GUIStyle _small;
-        private GUIStyle _title;
+        public bool IsOpen => _open;
 
-        // 右键菜单状态
+        // ---- 布局常量（Canvas 单位，1080p 下 ×3 = 屏幕像素）----
+        private const float Cell = 21f;
+        private const float CellGap = 2f;
+        private const float SlotSize = 34f;
+        private const float SocketSize = 12f;
+        private const float PartsX = 10f, PartsY = 58f;
+        private const float GemsX = 520f;
+        private const float EquipX = 303f, EquipY = 58f, EquipStep = 44f;
+        private const float SocketLeftX = 269f, SocketRightX = 341f;
+
+        // ---- uGUI 视图 ----
+        private class CellView
+        {
+            public Image Bg;
+            public Image Icon;
+            public GameObject Sel;
+            public GameObject Lock;
+        }
+
+        private bool _built;
+        private GameObject _root;
+        private CellView[] _partCells;
+        private CellView[] _gemCells;
+        private CellView[] _equipSlots;     // 长度 4
+        private CellView[] _socketCells;    // 长度 16（4 装备位 × 4 槽）
+        private TMP_Text _stats;
+        private GameObject _menuRoot;
+        private TMP_Text _menuSellLabel;
+        private GameObject _menuSellItem;
+        private GameObject _tooltipRoot;
+        private TMP_Text _tooltipText;
+
         private bool _menuOpen;
         private bool _menuIsGem;
         private int _menuIndex = -1;
-        private Vector2 _menuPos;
-
-        public bool IsOpen => _open;
 
         public void SetOpen(bool open)
         {
@@ -50,375 +79,461 @@ namespace Kitbash.UI
         {
             if (Input.GetKeyDown(KeyCode.B)) Toggle();
             if (_open && Input.GetKeyDown(KeyCode.Escape)) SetOpen(false);
-        }
 
-        private void OnGUI()
-        {
-            if (!_open || Model == null) return;
-
-            _scale = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
-            InitStyles();
-
-            // 雾化背景：低分辨率噪点拉伸 + 暗色遮罩，模拟毛玻璃（正式模糊在 M8 优化）
-            DrawFog();
-
-            DrawTitle();
-            DrawPartsBag();
-            DrawGemsBag();
-            DrawEquipment();
-            DrawStats();
-            DrawHint();
-
-            if (_menuOpen) DrawContextMenu();
-
-            HandleInput();
-            DrawTooltip();
-        }
-
-        // ---------------- 绘制 ----------------
-
-        private void DrawTitle()
-        {
-            GUI.Label(Rect(120, 24, 1100, 90), "背包（B / Esc 关闭）", _title);
-        }
-
-        private void DrawPartsBag()
-        {
-            GUI.Label(Rect(120, 128, 500, 60), "部件背包 5 x 10", _label);
-
-            const float cell = 58f;
-            const float gap = 4f;
-            for (int row = 0; row < InventoryModel.BagHeight; row++)
+            if (!_open || Model == null)
             {
-                for (int col = 0; col < InventoryModel.BagWidth; col++)
-                {
-                    int index = row * InventoryModel.BagWidth + col;
-                    Rect r = Rect(120 + col * (cell + gap), 196 + row * (cell + gap), cell, cell);
-                    DrawCell(r, Model.PartsBag[index] != null);
-                    if (Model.PartsBag[index] != null)
-                    {
-                        DrawPartIcon(r, Model.PartsBag[index], 10);
-                    }
-                    if (_selected.Kind == SelKind.PartBag && _selected.Index == index) Outline(r, Color.yellow);
-                }
-            }
-        }
-
-        private void DrawGemsBag()
-        {
-            GUI.Label(Rect(1420, 128, 500, 60), "宝石背包 5 x 10", _label);
-
-            const float cell = 56f;
-            const float gap = 4f;
-            for (int row = 0; row < InventoryModel.BagHeight; row++)
-            {
-                for (int col = 0; col < InventoryModel.BagWidth; col++)
-                {
-                    int index = row * InventoryModel.BagWidth + col;
-                    Rect r = Rect(1480 + col * (cell + gap), 196 + row * (cell + gap), cell, cell);
-                    DrawCell(r, Model.GemsBag[index] >= 0);
-                    if (Model.GemsBag[index] >= 0)
-                    {
-                        DrawGemIcon(r, (GemType)Model.GemsBag[index]);
-                    }
-                    if (_selected.Kind == SelKind.GemBag && _selected.Index == index) Outline(r, Color.yellow);
-                }
-            }
-        }
-
-        private void DrawEquipment()
-        {
-            GUI.Label(Rect(700, 128, 700, 60), "装备（首 / 中 / 后 / 末）", _label);
-
-            const float slot = 96f;
-            for (int i = 0; i < 4; i++)
-            {
-                var slotType = (PartSlot)i;
-                float y = 196 + i * 118f;
-                Rect r = Rect(830, y, slot, slot);
-                DrawCell(r, true);
-                var part = Model.Weapon.Get(slotType);
-                if (part != null) DrawPartIcon(r, part, 34);
-                if (_selected.Kind == SelKind.Equip && (int)_selected.Slot == i) Outline(r, Color.yellow);
-
-                // 左右各两个宝石槽：0=左上 1=左下 2=右上 3=右下
-                for (int s = 0; s < 4; s++)
-                {
-                    float sx = s < 2 ? 770f : 936f;
-                    float sy = s % 2 == 0 ? y + 8f : y + 54f;
-                    Rect sr = Rect(sx, sy, 34, 34);
-                    DrawSocket(sr, part, s);
-                }
-            }
-        }
-
-        private void DrawSocket(Rect r, PartInstance part, int socketIndex)
-        {
-            bool unlocked = part != null && GemRules.IsUnlocked(socketIndex, part.SocketCount);
-            Fill(r, new Color(0.12f, 0.13f, 0.16f, 1f));
-            Outline(r, new Color(0.3f, 0.32f, 0.38f, 1f));
-
-            if (!unlocked)
-            {
-                DrawSprite(r, PixelArt.LockSprite(), 12);
+                if (_root != null && _root.activeSelf) _root.SetActive(false);
                 return;
             }
 
-            if (part.HasGem(socketIndex))
+            EnsureBuilt();
+            if (!_root.activeSelf) _root.SetActive(true);
+            Refresh();
+        }
+
+        // ---------------- 构建 ----------------
+
+        private void EnsureBuilt()
+        {
+            if (_built) return;
+            _built = true;
+
+            var uiRoot = UIRoot.Ensure(transform);
+            var rt = UIBuilder.Node(uiRoot.DialogLayer, "Inventory");
+            UIRoot.Stretch(rt);
+            _root = rt.gameObject;
+
+            // 背景：暗色遮罩（原来的噪点雾化在 uGUI 里用半透明深色替代，观感一致且更省）
+            var dim = UIBuilder.Solid(rt, "Dim", new Color(0.04f, 0.05f, 0.07f, 0.86f));
+            UIRoot.Stretch(dim.rectTransform);
+
+            // 标题
+            var titleRoot = UIBuilder.Node(rt, "Title");
+            UIBuilder.PlaceTopLeft(titleRoot, 10f, 6f, 400f, 30f);
+            var title = UIBuilder.Label(titleRoot, "Text", "背包（B / Esc 关闭）", 24f, UISprites.Accent,
+                TextAlignmentOptions.Left);
+            UIRoot.Stretch(title.rectTransform);
+
+            // 三个分区标题
+            AddLabel(rt, "PartsLabel", "部件背包 5 × 10", PartsX, 40f);
+            AddLabel(rt, "EquipLabel", "装备（首 / 中 / 后 / 末）", 240f, 40f);
+            AddLabel(rt, "GemsLabel", "宝石背包 5 × 10", GemsX, 40f);
+
+            // 部件包
+            _partCells = new CellView[InventoryModel.BagWidth * InventoryModel.BagHeight];
+            for (int row = 0; row < InventoryModel.BagHeight; row++)
             {
-                DrawGemIcon(r, part.GemAt(socketIndex));
+                for (int col = 0; col < InventoryModel.BagWidth; col++)
+                {
+                    int index = row * InventoryModel.BagWidth + col;
+                    float x = PartsX + col * (Cell + CellGap);
+                    float y = PartsY + row * (Cell + CellGap);
+                    _partCells[index] = MakeCell(rt, "Part" + index, x, y, Cell, false);
+                    int captured = index;
+                    Attach(_partCells[index], (btn) => OnBagCellClicked(captured, false, btn),
+                        () => ShowTooltip(PartTextSafe(captured, false)), HideTooltip);
+                }
+            }
+
+            // 宝石包
+            _gemCells = new CellView[InventoryModel.BagWidth * InventoryModel.BagHeight];
+            for (int row = 0; row < InventoryModel.BagHeight; row++)
+            {
+                for (int col = 0; col < InventoryModel.BagWidth; col++)
+                {
+                    int index = row * InventoryModel.BagWidth + col;
+                    float x = GemsX + col * (Cell + CellGap);
+                    float y = PartsY + row * (Cell + CellGap);
+                    _gemCells[index] = MakeCell(rt, "Gem" + index, x, y, Cell, false);
+                    int captured = index;
+                    Attach(_gemCells[index], (btn) => OnBagCellClicked(captured, true, btn),
+                        () => ShowTooltip(PartTextSafe(captured, true)), HideTooltip);
+                }
+            }
+
+            // 装备位 + 左右宝石槽
+            _equipSlots = new CellView[4];
+            _socketCells = new CellView[16];
+            for (int i = 0; i < 4; i++)
+            {
+                float y = EquipY + i * EquipStep;
+                _equipSlots[i] = MakeCell(rt, "Equip" + i, EquipX, y, SlotSize, false);
+                int captured = i;
+                Attach(_equipSlots[i], (btn) => OnEquipClicked(captured, btn),
+                    () => ShowTooltip(EquipTextSafe(captured)), HideTooltip);
+
+                for (int s = 0; s < 4; s++)
+                {
+                    float sx = s < 2 ? SocketLeftX : SocketRightX;
+                    float sy = s % 2 == 0 ? y + 2f : y + 18f;
+                    int si = i * 4 + s;
+                    _socketCells[si] = MakeCell(rt, "Socket" + si, sx, sy, SocketSize, true);
+                    int slotIdx = i, socketIdx = s;
+                    Attach(_socketCells[si], (btn) => OnSocketClicked(slotIdx, socketIdx, btn),
+                        () => ShowTooltip(SocketTextSafe(slotIdx, socketIdx)), HideTooltip);
+                }
+            }
+
+            // 数值行
+            var statsRoot = UIBuilder.Node(rt, "Stats");
+            UIBuilder.PlaceTopLeft(statsRoot, 150f, 296f, 340f, 16f);
+            _stats = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextMain,
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(_stats.rectTransform);
+
+            // 操作提示
+            var hintRoot = UIBuilder.Node(rt, "Hint");
+            UIBuilder.PlaceTopLeft(hintRoot, 10f, 330f, 600f, 16f);
+            var hint = UIBuilder.Label(hintRoot, "Text",
+                "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
+                12f, UISprites.TextDim, TextAlignmentOptions.Left);
+            UIRoot.Stretch(hint.rectTransform);
+
+            BuildContextMenu(rt);
+            BuildTooltip(rt);
+
+            _root.SetActive(false);
+        }
+
+        private static void AddLabel(Transform parent, string name, string text, float x, float y)
+        {
+            var node = UIBuilder.Node(parent, name);
+            UIBuilder.PlaceTopLeft(node, x, y, 220f, 16f);
+            var label = UIBuilder.Label(node, "Text", text, 12f, UISprites.TextMain, TextAlignmentOptions.Left);
+            UIRoot.Stretch(label.rectTransform);
+        }
+
+        /// <summary>建一个格子：底色 + 图标 + 选中框 +（可选）锁图标。</summary>
+        private CellView MakeCell(Transform parent, string name, float x, float y, float size, bool isSocket)
+        {
+            var view = new CellView();
+
+            var bg = UIBuilder.Box(parent, name, UISprites.Slot);
+            UIBuilder.PlaceTopLeft(bg.rectTransform, x, y, size, size);
+            bg.raycastTarget = true;   // 需要接收点击
+            view.Bg = bg;
+
+            // 图标
+            var iconRt = UIBuilder.Node(bg.transform, "Icon");
+            iconRt.anchorMin = Vector2.zero;
+            iconRt.anchorMax = Vector2.one;
+            iconRt.offsetMin = new Vector2(2f, 2f);
+            iconRt.offsetMax = new Vector2(-2f, -2f);
+            var icon = iconRt.gameObject.AddComponent<Image>();
+            icon.raycastTarget = false;
+            icon.preserveAspect = true;
+            view.Icon = icon;
+
+            // 锁（未解锁的宝石槽）
+            var lockRt = UIBuilder.Node(bg.transform, "Lock");
+            UIRoot.Stretch(lockRt);
+            lockRt.offsetMin = new Vector2(2f, 2f);
+            lockRt.offsetMax = new Vector2(-2f, -2f);
+            var lockImg = lockRt.gameObject.AddComponent<Image>();
+            lockImg.raycastTarget = false;
+            lockImg.preserveAspect = true;
+            view.Lock = lockRt.gameObject;
+            view.Lock.SetActive(false);
+
+            // 选中框：只有边框的 9-slice，不会挡住图标
+            var selRt = UIBuilder.Node(bg.transform, "Selected");
+            UIRoot.Stretch(selRt);
+            var selImg = selRt.gameObject.AddComponent<Image>();
+            selImg.sprite = UISprites.SelectFrame;
+            selImg.type = Image.Type.Sliced;
+            selImg.pixelsPerUnitMultiplier = 1f;
+            selImg.raycastTarget = false;
+            view.Sel = selRt.gameObject;
+            view.Sel.SetActive(false);
+
+            return view;
+        }
+
+        private void Attach(CellView view, System.Action<PointerEventData.InputButton> onClick,
+            System.Action onHover, System.Action onExit)
+        {
+            var t = view.Bg.gameObject.AddComponent<UiClickTarget>();
+            t.OnClick = onClick;
+            t.OnHoverEnter = onHover;
+            t.OnHoverExit = onExit;
+        }
+
+        private void BuildContextMenu(Transform parent)
+        {
+            var menu = UIBuilder.Node(parent, "ContextMenu");
+            menu.anchorMin = menu.anchorMax = new Vector2(0f, 1f);
+            menu.pivot = new Vector2(0f, 1f);
+            menu.sizeDelta = new Vector2(56f, 52f);
+            _menuRoot = menu.gameObject;
+
+            var bg = UIBuilder.Box(menu, "Bg", UISprites.Panel);
+            UIRoot.Stretch(bg.rectTransform);
+
+            var sell = UIBuilder.TextButton(menu, "Sell", "出售", 12f, out _menuSellLabel, 48f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)sell.transform, 4f, 4f, 48f, 14f);
+            sell.onClick.AddListener(() =>
+            {
+                SellCallback?.Invoke(_menuIndex, _menuIsGem);
+                _menuOpen = false;
+            });
+            _menuSellItem = sell.gameObject;
+
+            var destroy = UIBuilder.TextButton(menu, "Destroy", "销毁", 12f, out _, 48f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)destroy.transform, 4f, 20f, 48f, 14f);
+            destroy.onClick.AddListener(() =>
+            {
+                if (_menuIsGem) Model.DestroyGem(_menuIndex);
+                else Model.DestroyPart(_menuIndex);
+                _menuOpen = false;
+            });
+
+            var cancel = UIBuilder.TextButton(menu, "Cancel", "取消", 12f, out _, 48f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)cancel.transform, 4f, 36f, 48f, 14f);
+            cancel.onClick.AddListener(() => _menuOpen = false);
+
+            _menuRoot.SetActive(false);
+        }
+
+        private void BuildTooltip(Transform parent)
+        {
+            var tip = UIBuilder.Node(parent, "Tooltip");
+            tip.anchorMin = tip.anchorMax = new Vector2(0f, 1f);
+            tip.pivot = new Vector2(0f, 1f);
+            tip.sizeDelta = new Vector2(180f, 16f);
+            _tooltipRoot = tip.gameObject;
+
+            var bg = UIBuilder.Solid(tip, "Bg", new Color(0.05f, 0.05f, 0.07f, 0.95f));
+            UIRoot.Stretch(bg.rectTransform);
+
+            _tooltipText = UIBuilder.Label(tip, "Text", string.Empty, 12f, UISprites.TextMain,
+                TextAlignmentOptions.Left);
+            UIRoot.Stretch(_tooltipText.rectTransform);
+            _tooltipText.rectTransform.offsetMin = new Vector2(3f, 0f);
+            _tooltipText.rectTransform.offsetMax = new Vector2(-3f, 0f);
+
+            _tooltipRoot.SetActive(false);
+        }
+
+        // ---------------- 交互 ----------------
+
+        private void OnBagCellClicked(int index, bool isGem, PointerEventData.InputButton button)
+        {
+            if (Model == null) return;
+
+            if (button == PointerEventData.InputButton.Right)
+            {
+                // 右键只在有物品时弹菜单
+                bool has = isGem ? Model.GemsBag[index] >= 0 : Model.PartsBag[index] != null;
+                if (!has) { _menuOpen = false; return; }
+
+                _menuOpen = true;
+                _menuIsGem = isGem;
+                _menuIndex = index;
+                _selected = default;
+                PlaceContextMenu();
+                return;
+            }
+
+            if (button != PointerEventData.InputButton.Left) return;
+            if (_menuOpen) return;
+
+            if (isGem)
+            {
+                if (Model.GemsBag[index] < 0) { _selected = default; return; }
+                _selected = (_selected.Kind == SelKind.GemBag && _selected.Index == index)
+                    ? default
+                    : new Selection { Kind = SelKind.GemBag, Index = index };
+            }
+            else
+            {
+                if (Model.PartsBag[index] == null) { _selected = default; return; }
+                _selected = (_selected.Kind == SelKind.PartBag && _selected.Index == index)
+                    ? default
+                    : new Selection { Kind = SelKind.PartBag, Index = index };
             }
         }
 
-        private void DrawStats()
+        private void OnEquipClicked(int slotIndex, PointerEventData.InputButton button)
         {
+            if (Model == null) return;
+            if (_menuOpen) return;
+
+            var slot = (PartSlot)slotIndex;
+
+            if (_selected.Kind == SelKind.PartBag)
+            {
+                Model.EquipFromBag(_selected.Index, slot);
+                _selected = default;
+            }
+            else if (_selected.Kind == SelKind.Equip)
+            {
+                Model.SwapEquipped(_selected.Slot, slot);
+                _selected = default;
+            }
+            else
+            {
+                _selected = new Selection { Kind = SelKind.Equip, Slot = slot };
+            }
+        }
+
+        private void OnSocketClicked(int slotIndex, int socketIndex, PointerEventData.InputButton button)
+        {
+            if (Model == null) return;
+            if (_menuOpen) return;
+
+            var slot = (PartSlot)slotIndex;
+            var part = Model.Weapon.Get(slot);
+            if (part == null) return;
+            if (!GemRules.IsUnlocked(socketIndex, part.SocketCount)) return;
+
+            if (_selected.Kind == SelKind.GemBag)
+            {
+                Model.SocketGemFromBag(_selected.Index, slot, socketIndex);
+                _selected = default;
+            }
+            else if (part.HasGem(socketIndex))
+            {
+                Model.UnsocketGem(slot, socketIndex);
+            }
+        }
+
+        private void PlaceContextMenu()
+        {
+            Vector2 c = UIRoot.ScreenToCanvas(Input.mousePosition);
+            var rt = (RectTransform)_menuRoot.transform;
+            rt.anchoredPosition = new Vector2(c.x, -c.y);
+            _menuRoot.SetActive(true);
+
+            // 是否显示“出售”由 CanSell 决定
+            if (_menuSellItem != null) _menuSellItem.SetActive(CanSell);
+            if (_menuSellLabel != null) _menuSellLabel.text = _menuIsGem ? "出售 40G" : "出售 20G";
+        }
+
+        private void ShowTooltip(string text)
+        {
+            if (string.IsNullOrEmpty(text) || _tooltipRoot == null) { HideTooltip(); return; }
+
+            Vector2 c = UIRoot.ScreenToCanvas(Input.mousePosition);
+            var rt = (RectTransform)_tooltipRoot.transform;
+            rt.anchoredPosition = new Vector2(c.x + 6f, -c.y - 6f);
+            _tooltipText.text = text;
+            _tooltipRoot.SetActive(true);
+        }
+
+        private void HideTooltip()
+        {
+            if (_tooltipRoot != null) _tooltipRoot.SetActive(false);
+        }
+
+        // ---------------- 每帧刷新 ----------------
+
+        private void Refresh()
+        {
+            if (Model == null) return;
+
+            for (int index = 0; index < _partCells.Length; index++)
+            {
+                var part = Model.PartsBag[index];
+                var view = _partCells[index];
+                SetIcon(view.Icon, part != null ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 10) : null);
+                SetSelected(view, _selected.Kind == SelKind.PartBag && _selected.Index == index);
+            }
+
+            for (int index = 0; index < _gemCells.Length; index++)
+            {
+                int gem = Model.GemsBag[index];
+                var view = _gemCells[index];
+                SetIcon(view.Icon, gem >= 0 ? PixelArt.GemSprite((GemType)gem) : null);
+                SetSelected(view, _selected.Kind == SelKind.GemBag && _selected.Index == index);
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                var slotType = (PartSlot)i;
+                var part = Model.Weapon.Get(slotType);
+                SetIcon(_equipSlots[i].Icon,
+                    part != null ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 34) : null);
+                SetSelected(_equipSlots[i], _selected.Kind == SelKind.Equip && (int)_selected.Slot == i);
+
+                for (int s = 0; s < 4; s++)
+                {
+                    var view = _socketCells[i * 4 + s];
+                    bool unlocked = part != null && GemRules.IsUnlocked(s, part.SocketCount);
+
+                    if (view.Lock != null) view.Lock.SetActive(part != null && !unlocked);
+                    if (view.Lock != null && part != null && !unlocked)
+                    {
+                        var lockImg = view.Lock.GetComponent<Image>();
+                        if (lockImg != null) lockImg.sprite = PixelArt.LockSprite();
+                    }
+
+                    if (unlocked && part.HasGem(s))
+                    {
+                        SetIcon(view.Icon, PixelArt.GemSprite(part.GemAt(s)));
+                    }
+                    else
+                    {
+                        SetIcon(view.Icon, null);
+                    }
+                }
+            }
+
             var w = Model.Weapon;
-            string text = string.Format(
+            _stats.text = string.Format(
                 "攻击 {0}   生命 {1}   防御 {2}%   攻速 {3}%   吸血 {4}%",
                 5 + w.BonusAttack,
                 20 + w.BonusHealth,
                 w.BonusDefensePercent,
                 100 + w.BonusAttackSpeedPercent,
                 w.BonusLifestealPercent);
-            GUI.Label(Rect(520, 648, 1400, 64), text, _label);
+
+            if (_menuOpen && _menuRoot != null) _menuRoot.SetActive(true);
+            else if (_menuRoot != null && _menuRoot.activeSelf) _menuRoot.SetActive(false);
         }
 
-        private void DrawHint()
+        private static void SetIcon(Image icon, Sprite sprite)
         {
-            GUI.Label(Rect(120, 776, 1500, 38),
-                "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
-                _small);
+            if (icon == null) return;
+            icon.sprite = sprite;
+            icon.enabled = sprite != null;
         }
 
-        private void DrawContextMenu()
+        private static void SetSelected(CellView view, bool selected)
         {
-            float height = CanSell ? 144f : 100f;
-            Rect box = new Rect(_menuPos.x, _menuPos.y, 160 * _scale, height * _scale);
-            Fill(box, new Color(0.1f, 0.11f, 0.14f, 0.98f));
-            Outline(box, new Color(0.4f, 0.42f, 0.5f, 1f));
-
-            float y = box.y + 8 * _scale;
-            if (CanSell)
-            {
-                string sellLabel = _menuIsGem ? "出售 40G" : "出售 20G";
-                if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), sellLabel))
-                {
-                    SellCallback?.Invoke(_menuIndex, _menuIsGem);
-                    _menuOpen = false;
-                }
-                y += 42 * _scale;
-            }
-
-            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "销毁"))
-            {
-                if (_menuIsGem) Model.DestroyGem(_menuIndex);
-                else Model.DestroyPart(_menuIndex);
-                _menuOpen = false;
-            }
-            y += 42 * _scale;
-
-            if (GUI.Button(new Rect(box.x + 8 * _scale, y, 144 * _scale, 34 * _scale), "取消"))
-            {
-                _menuOpen = false;
-            }
+            if (view.Sel == null) return;
+            if (view.Sel.activeSelf != selected) view.Sel.SetActive(selected);
         }
 
-        // ---------------- 输入 ----------------
+        // ---------------- 文本 ----------------
 
-        private void HandleInput()
+        private string PartTextSafe(int index, bool isGem)
         {
-            var e = Event.current;
-            if (e == null) return;
-
-            if (e.type == EventType.MouseDown && e.button == 1)
+            if (Model == null) return string.Empty;
+            if (isGem)
             {
-                if (TryHitBagItem(e.mousePosition, out bool isGem, out int index))
-                {
-                    _menuOpen = true;
-                    _menuIsGem = isGem;
-                    _menuIndex = index;
-                    _menuPos = e.mousePosition;
-                    _selected = default;
-                    e.Use();
-                }
-                else
-                {
-                    _menuOpen = false;
-                }
-                return;
+                int g = Model.GemsBag[index];
+                return g >= 0 ? WeaponText.Gem((GemType)g) : string.Empty;
             }
-
-            if (e.type != EventType.MouseDown || e.button != 0) return;
-            if (_menuOpen) return;
-
-            Vector2 m = e.mousePosition;
-
-            // 1) 点背包部件
-            if (TryHitBagItem(m, out bool gem, out int bagIndex))
-            {
-                if (gem)
-                {
-                    if (_selected.Kind == SelKind.GemBag && _selected.Index == bagIndex) _selected = default;
-                    else _selected = new Selection { Kind = SelKind.GemBag, Index = bagIndex };
-                }
-                else
-                {
-                    if (_selected.Kind == SelKind.PartBag && _selected.Index == bagIndex) _selected = default;
-                    else _selected = new Selection { Kind = SelKind.PartBag, Index = bagIndex };
-                }
-                e.Use();
-                return;
-            }
-
-            // 2) 点装备位
-            if (TryHitEquip(m, out PartSlot equipSlot))
-            {
-                if (_selected.Kind == SelKind.PartBag)
-                {
-                    Model.EquipFromBag(_selected.Index, equipSlot);
-                    _selected = default;
-                }
-                else if (_selected.Kind == SelKind.Equip)
-                {
-                    Model.SwapEquipped(_selected.Slot, equipSlot);
-                    _selected = default;
-                }
-                else
-                {
-                    _selected = new Selection { Kind = SelKind.Equip, Slot = equipSlot };
-                }
-                e.Use();
-                return;
-            }
-
-            // 3) 点宝石槽
-            if (TryHitSocket(m, out PartSlot socketSlot, out int socketIndex))
-            {
-                var part = Model.Weapon.Get(socketSlot);
-                if (part != null && GemRules.IsUnlocked(socketIndex, part.SocketCount))
-                {
-                    if (_selected.Kind == SelKind.GemBag)
-                    {
-                        Model.SocketGemFromBag(_selected.Index, socketSlot, socketIndex);
-                        _selected = default;
-                    }
-                    else if (part.HasGem(socketIndex))
-                    {
-                        Model.UnsocketGem(socketSlot, socketIndex);
-                    }
-                }
-                e.Use();
-                return;
-            }
-
-            // 4) 点空白：取消选择
-            _selected = default;
-            _menuOpen = false;
+            return PartText(Model.PartsBag[index]);
         }
 
-        private bool TryHitBagItem(Vector2 m, out bool isGem, out int index)
+        private string EquipTextSafe(int slotIndex)
         {
-            const float cell = 58f;
-            const float gap = 4f;
-            for (int row = 0; row < InventoryModel.BagHeight; row++)
-            {
-                for (int col = 0; col < InventoryModel.BagWidth; col++)
-                {
-                    int i = row * InventoryModel.BagWidth + col;
-                    if (Rect(120 + col * (cell + gap), 196 + row * (cell + gap), cell, cell).Contains(m))
-                    {
-                        if (Model.PartsBag[i] != null) { isGem = false; index = i; return true; }
-                    }
-                    if (Rect(1480 + col * (cell + gap), 196 + row * (cell + gap), cell, cell).Contains(m))
-                    {
-                        if (Model.GemsBag[i] >= 0) { isGem = true; index = i; return true; }
-                    }
-                }
-            }
-            isGem = false;
-            index = -1;
-            return false;
+            if (Model == null) return string.Empty;
+            return PartText(Model.Weapon.Get((PartSlot)slotIndex));
         }
 
-        private bool TryHitEquip(Vector2 m, out PartSlot slot)
+        private string SocketTextSafe(int slotIndex, int socketIndex)
         {
-            const float size = 96f;
-            for (int i = 0; i < 4; i++)
-            {
-                if (Rect(830, 196 + i * 118f, size, size).Contains(m))
-                {
-                    slot = (PartSlot)i;
-                    return true;
-                }
-            }
-            slot = PartSlot.Head;
-            return false;
-        }
-
-        private bool TryHitSocket(Vector2 m, out PartSlot slot, out int socketIndex)
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                float y = 196 + i * 118f;
-                for (int s = 0; s < 4; s++)
-                {
-                    float sx = s < 2 ? 770f : 936f;
-                    float sy = s % 2 == 0 ? y + 8f : y + 54f;
-                    if (Rect(sx, sy, 34, 34).Contains(m))
-                    {
-                        slot = (PartSlot)i;
-                        socketIndex = s;
-                        return true;
-                    }
-                }
-            }
-            slot = PartSlot.Head;
-            socketIndex = 0;
-            return false;
-        }
-
-        // ---------------- 工具 ----------------
-
-        private void DrawTooltip()
-        {
-            Vector2 m = Event.current.mousePosition;
-            if (TryHitBagItem(m, out bool isGem, out int index))
-            {
-                string text = isGem
-                    ? GemName((GemType)Model.GemsBag[index])
-                    : PartText(Model.PartsBag[index]);
-                var box = new Rect(m.x + 16, m.y + 16, 380 * _scale, 38 * _scale);
-                Fill(box, new Color(0.05f, 0.05f, 0.07f, 0.95f));
-                GUI.Label(box, text, _small);
-                return;
-            }
-            if (TryHitEquip(m, out PartSlot hoverSlot))
-            {
-                var equipped = Model.Weapon.Get(hoverSlot);
-                if (equipped != null)
-                {
-                    var box = new Rect(m.x + 16, m.y + 16, 520 * _scale, 38 * _scale);
-                    Fill(box, new Color(0.05f, 0.05f, 0.07f, 0.95f));
-                    GUI.Label(box, PartText(equipped), _small);
-                    return;
-                }
-            }
-
-            if (TryHitSocket(m, out PartSlot slot, out int socketIndex))
-            {
-                var part = Model.Weapon.Get(slot);
-                if (part != null && GemRules.IsUnlocked(socketIndex, part.SocketCount) && part.HasGem(socketIndex))
-                {
-                    var box = new Rect(m.x + 16, m.y + 16, 320 * _scale, 38 * _scale);
-                    Fill(box, new Color(0.05f, 0.05f, 0.07f, 0.95f));
-                    GUI.Label(box, GemName(part.GemAt(socketIndex)), _small);
-                }
-            }
+            if (Model == null) return string.Empty;
+            var part = Model.Weapon.Get((PartSlot)slotIndex);
+            if (part == null || !part.HasGem(socketIndex)) return string.Empty;
+            return WeaponText.Gem(part.GemAt(socketIndex));
         }
 
         private static string PartText(PartInstance part)
         {
-            if (part == null) return "";
+            if (part == null) return string.Empty;
             string stat;
             switch (part.Slot)
             {
@@ -427,124 +542,8 @@ namespace Kitbash.UI
                 case PartSlot.Rear: stat = "防御 +" + part.StatValue + "%"; break;
                 default: stat = "攻速 +" + part.StatValue + "%"; break;
             }
-            return string.Format("{0}·{1} | {2} | 宝石槽 {3}/4", WeaponText.Weapon(part.Weapon), WeaponText.Slot(part.Slot), stat, part.SocketCount);
-        }
-
-        private static string GemName(GemType gem)
-        {
-            return WeaponText.Gem(gem);
-        }
-
-        private void DrawCell(Rect r, bool filled)
-        {
-            Fill(r, filled ? new Color(0.16f, 0.18f, 0.23f, 1f) : new Color(0.09f, 0.1f, 0.13f, 1f));
-            Outline(r, new Color(0.26f, 0.28f, 0.34f, 1f));
-        }
-
-        private void DrawPartIcon(Rect cell, PartInstance part, int size)
-        {
-            var sprite = WeaponCatalog.LoadSprite(part.Weapon, part.Slot, size);
-            if (sprite == null) return;
-            float pad = 4 * _scale;
-            Rect inner = new Rect(cell.x + pad, cell.y + pad, cell.width - pad * 2, cell.height - pad * 2);
-            DrawSprite(inner, sprite, size);
-        }
-
-        private void DrawGemIcon(Rect cell, GemType gem)
-        {
-            float pad = cell.width * 0.18f;
-            Rect inner = new Rect(cell.x + pad, cell.y + pad, cell.width - pad * 2, cell.height - pad * 2);
-            DrawSprite(inner, PixelArt.GemSprite(gem), 16);
-        }
-
-        private void DrawSprite(Rect r, Sprite sprite, int size)
-        {
-            if (sprite == null) return;
-            var tex = sprite.texture;
-            var tr = sprite.textureRect;
-            var uv = new Rect(tr.x / tex.width, tr.y / tex.height, tr.width / tex.width, tr.height / tex.height);
-            GUI.DrawTextureWithTexCoords(r, tex, uv, true);
-        }
-
-        private void InitStyles()
-        {
-            if (_label != null) return;
-            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(48 * _scale) };
-            _label.normal.textColor = new Color(0.85f, 0.88f, 0.95f);
-            _small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24 * _scale) };
-            _small.normal.textColor = new Color(0.8f, 0.83f, 0.9f);
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(72 * _scale), fontStyle = FontStyle.Bold };
-            _title.normal.textColor = new Color(0.95f, 0.92f, 0.8f);
-
-            var font = UIFont.Get();
-            if (font != null)
-            {
-                _label.font = font;
-                _small.font = font;
-                _title.font = font;
-            }
-        }
-
-        private Texture2D _fog;
-
-        /// <summary>生成一次低分辨率噪点图，拉伸后形成雾状背景。</summary>
-        private void DrawFog()
-        {
-            if (_fog == null)
-            {
-                const int w = 48;
-                const int h = 27;
-                _fog = new Texture2D(w, h, TextureFormat.RGBA32, false)
-                {
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp
-                };
-                var rng = new System.Random(7);
-                var pixels = new Color32[w * h];
-                for (int i = 0; i < pixels.Length; i++)
-                {
-                    byte v = (byte)rng.Next(18, 56);
-                    pixels[i] = new Color32(v, v, (byte)(v + 10), 255);
-                }
-                _fog.SetPixels32(pixels);
-                _fog.Apply(false, false);
-            }
-
-            var full = new Rect(0f, 0f, Screen.width, Screen.height);
-            Color old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, 0.75f);
-            GUI.DrawTexture(full, _fog, ScaleMode.StretchToFill, false);
-            GUI.color = new Color(0f, 0f, 0f, 0.45f);
-            GUI.DrawTexture(full, Texture2D.whiteTexture);
-            GUI.color = old;
-        }
-
-        private Rect Rect(float x, float y, float w, float h)
-        {
-            return new Rect(x * _scale, y * _scale, w * _scale, h * _scale);
-        }
-
-        private static void Fill(Rect r, Color c)
-        {
-            Color old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = old;
-        }
-
-        private static void Outline(Rect r, Color c)
-        {
-            Fill(new Rect(r.x, r.y, r.width, 1), c);
-            Fill(new Rect(r.x, r.yMax - 1, r.width, 1), c);
-            Fill(new Rect(r.x, r.y, 1, r.height), c);
-            Fill(new Rect(r.xMax - 1, r.y, 1, r.height), c);
+            return string.Format("{0}·{1} | {2} | 宝石槽 {3}/4",
+                WeaponText.Weapon(part.Weapon), WeaponText.Slot(part.Slot), stat, part.SocketCount);
         }
     }
 }
-
-
-
-
-
-
-

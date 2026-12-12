@@ -1,17 +1,26 @@
 // MenuUI.cs
-// 作用：M7 的主菜单、暂停、设置、角色面板——全部中文像素字体，统一 1920×1080 设计坐标缩放。
-// 技巧：用 GameBootstrap.Phase 驱动界面切换；打开时游戏 timeScale=0，只有 UI 响应。
+// 作用：主菜单、暂停、设置、角色面板四屏，外加上屏 toast 提示。
+// 技巧：uGUI 版一次性把四屏都建好，按 GameBootstrap.Phase 切换根节点显隐；
+//       坐标统一按 640×360 的 Canvas 单位书写（≈ 1080p 像素 ÷3），字号只用 12 的倍数以保持像素锐利。
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Kitbash.UI
 {
-    /// <summary>菜单类界面统一入口。</summary>
+    /// <summary>菜单类界面统一入口（uGUI 版）。</summary>
     public class MenuUI : MonoBehaviour
     {
         private GameBootstrap _boot;
-        private float _scale = 1f;
         private string _toast = string.Empty;
         private float _toastUntil;
+
+        private bool _built;
+        private GameObject _mainRoot, _pauseRoot, _settingsRoot, _characterRoot;
+        private TMP_Text _toastLabel;
+        private TMP_Text _saveHint;
+        private TMP_Text _charHp, _charAtk, _charAspd, _charDef, _charLifesteal;
+        private TMP_Text _startButtonText;
 
         public void Bind(GameBootstrap boot)
         {
@@ -24,103 +33,173 @@ namespace Kitbash.UI
             _toastUntil = Time.unscaledTime + 2f;
         }
 
-        private void OnGUI()
+        private void Update()
         {
             if (_boot == null) return;
-            _scale = Screen.height / 1080f;
 
-            switch (_boot.Phase)
-            {
-                case GameBootstrap.GamePhase.MainMenu:
-                    DrawMainMenu();
-                    break;
-                case GameBootstrap.GamePhase.Paused:
-                    DrawPause();
-                    break;
-                case GameBootstrap.GamePhase.Settings:
-                    DrawSettings();
-                    break;
-                case GameBootstrap.GamePhase.CharacterPanel:
-                    DrawCharacterPanel();
-                    break;
-            }
+            EnsureBuilt();
 
-            if (!string.IsNullOrEmpty(_toast) && Time.unscaledTime < _toastUntil)
+            var phase = _boot.Phase;
+            SetActive(_mainRoot, phase == GameBootstrap.GamePhase.MainMenu);
+            SetActive(_pauseRoot, phase == GameBootstrap.GamePhase.Paused);
+            SetActive(_settingsRoot, phase == GameBootstrap.GamePhase.Settings);
+            SetActive(_characterRoot, phase == GameBootstrap.GamePhase.CharacterPanel);
+
+            if (phase == GameBootstrap.GamePhase.MainMenu) RefreshMainMenu();
+            if (phase == GameBootstrap.GamePhase.CharacterPanel) RefreshCharacterPanel();
+
+            bool showToast = !string.IsNullOrEmpty(_toast) && Time.unscaledTime < _toastUntil;
+            if (_toastLabel != null)
             {
-                var style = UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(1f, 0.9f, 0.5f), TextAnchor.MiddleCenter);
-                GUI.Label(Rect(660f, 980f, 600f, 40f), _toast, style);
+                if (_toastLabel.gameObject.activeSelf != showToast) _toastLabel.gameObject.SetActive(showToast);
+                if (showToast) _toastLabel.text = _toast;
             }
+        }
+
+        private static void SetActive(GameObject go, bool active)
+        {
+            if (go != null && go.activeSelf != active) go.SetActive(active);
         }
 
         // ---------------- 主菜单（9.2） ----------------
 
-        private void DrawMainMenu()
+        private void RefreshMainMenu()
         {
-            FillScreen(new Color(0.04f, 0.05f, 0.08f, 1f));
-
-            GUI.Label(Rect(460f, 140f, 1000f, 100f), "Kitbash", UIFont.Title(Mathf.RoundToInt(72f * _scale)));
-            GUI.Label(Rect(460f, 230f, 1000f, 40f), "杀戮拼装 · 2D 像素动作 Roguelike",
-                UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.7f, 0.75f, 0.85f), TextAnchor.MiddleCenter));
-
+            // “开始 / 继续 / 新游戏” 的文案随存档状态变化
             bool hasSave = _boot.HasSave;
-
-            if (Button(Rect(760f, 380f, 400f, 64f), "开始", 24))
+            if (_startButtonText != null) _startButtonText.text = hasSave ? "继续" : "新游戏";
+            if (_saveHint != null)
             {
-                if (hasSave) _boot.ContinueGame();
-                else _boot.StartNewGame();
+                _saveHint.text = hasSave ? "检测到存档：继续将从上次手动保存处开始" : "无存档：开始新游戏";
             }
+        }
 
-            if (Button(Rect(760f, 460f, 400f, 64f), hasSave ? "继续" : "新游戏", 24))
-            {
-                if (hasSave) _boot.ContinueGame();
-                else _boot.StartNewGame();
-            }
+        private void BuildMainMenu(Transform parent)
+        {
+            var root = UIBuilder.Node(parent, "MainMenu");
+            UIRoot.Stretch(root);
+            _mainRoot = root.gameObject;
 
-            if (Button(Rect(760f, 540f, 400f, 64f), "设置", 24))
-            {
-                _boot.OpenSettings();
-            }
+            var bg = UIBuilder.Solid(root, "Bg", new Color(0.04f, 0.05f, 0.08f, 1f));
+            UIRoot.Stretch(bg.rectTransform);
 
-            if (Button(Rect(760f, 620f, 400f, 64f), "退出", 24))
-            {
-                _boot.QuitGame();
-            }
+            var titleRoot = UIBuilder.Node(root, "Title");
+            UIBuilder.PlaceTopCenter(titleRoot, 44f, 333f, 34f);
+            var title = UIBuilder.Label(titleRoot, "Text", "Kitbash", 24f, UISprites.Accent, TextAlignmentOptions.Center);
+            UIRoot.Stretch(title.rectTransform);
 
-            GUI.Label(Rect(0f, 1010f, 1920f, 40f),
-                hasSave ? "检测到存档：继续将从上次手动保存处开始" : "无存档：开始新游戏",
-                UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.55f, 0.6f, 0.7f), TextAnchor.MiddleCenter));
+            var subRoot = UIBuilder.Node(root, "Subtitle");
+            UIBuilder.PlaceTopCenter(subRoot, 80f, 333f, 14f);
+            var sub = UIBuilder.Label(subRoot, "Text", "杀戮拼装 · 2D 像素动作 Roguelike", 12f,
+                new Color(0.7f, 0.75f, 0.85f), TextAlignmentOptions.Center);
+            UIRoot.Stretch(sub.rectTransform);
 
-            // 字体自检：与 HUD 相同的字符串，用于排查花屏
-            GUI.Label(Rect(200f, 880f, 1520f, 40f),
+            var start = UIBuilder.TextButton(root, "Start", "开始", 12f, out _, 134f, 21f);
+            UIBuilder.PlaceTopCenter((RectTransform)start.transform, 127f, 134f, 21f);
+            start.onClick.AddListener(() => { if (_boot.HasSave) _boot.ContinueGame(); else _boot.StartNewGame(); });
+
+            var second = UIBuilder.TextButton(root, "NewOrContinue", "新游戏", 12f, out _startButtonText, 134f, 21f);
+            UIBuilder.PlaceTopCenter((RectTransform)second.transform, 154f, 134f, 21f);
+            second.onClick.AddListener(() => { if (_boot.HasSave) _boot.ContinueGame(); else _boot.StartNewGame(); });
+
+            var settings = UIBuilder.TextButton(root, "Settings", "设置", 12f, out _, 134f, 21f);
+            UIBuilder.PlaceTopCenter((RectTransform)settings.transform, 181f, 134f, 21f);
+            settings.onClick.AddListener(() => _boot.OpenSettings());
+
+            var quit = UIBuilder.TextButton(root, "Quit", "退出", 12f, out _, 134f, 21f);
+            UIBuilder.PlaceTopCenter((RectTransform)quit.transform, 208f, 134f, 21f);
+            quit.onClick.AddListener(() => _boot.QuitGame());
+
+            var hintRoot = UIBuilder.Node(root, "SaveHint");
+            UIBuilder.PlaceBottomCenter(hintRoot, 8f, 500f, 14f);
+            _saveHint = UIBuilder.Label(hintRoot, "Text", string.Empty, 12f, new Color(0.55f, 0.6f, 0.7f),
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(_saveHint.rectTransform);
+
+            // 字体自检行：与 HUD 相同的字符串，出花屏时一眼能看出是字体问题
+            var check1 = UIBuilder.Node(root, "FontCheck1");
+            UIBuilder.PlaceBottomCenter(check1, 56f, 560f, 14f);
+            var c1 = UIBuilder.Label(check1, "Text",
                 "技力 20 / 20   回血充能 3 / 10   攻击 5   防御 0%   第 1 层   金币 0",
-                UIFont.Label(Mathf.RoundToInt(24f * _scale), Color.white));
-            GUI.Label(Rect(200f, 920f, 1520f, 40f),
+                12f, UISprites.TextMain, TextAlignmentOptions.Center);
+            UIRoot.Stretch(c1.rectTransform);
+
+            var check2 = UIBuilder.Node(root, "FontCheck2");
+            UIBuilder.PlaceBottomCenter(check2, 40f, 560f, 14f);
+            var c2 = UIBuilder.Label(check2, "Text",
                 "部件背包 5 × 10   装备（首 / 中 / 后 / 末）   宝石背包 5 × 10   点击物品选中",
-                UIFont.Label(Mathf.RoundToInt(24f * _scale), Color.white));
+                12f, UISprites.TextMain, TextAlignmentOptions.Center);
+            UIRoot.Stretch(c2.rectTransform);
         }
 
         // ---------------- 暂停（9.4） ----------------
 
-        private void DrawPause()
+        private void BuildPause(Transform parent)
         {
-            FillScreen(new Color(0f, 0f, 0f, 0.65f));
-            Panel(Rect(660f, 200f, 600f, 680f));
-            GUI.Label(Rect(660f, 220f, 600f, 60f), "暂停", UIFont.Title(Mathf.RoundToInt(48f * _scale)));
+            var root = UIBuilder.Node(parent, "Pause");
+            UIRoot.Stretch(root);
+            _pauseRoot = root.gameObject;
 
-            if (Button(Rect(760f, 330f, 400f, 60f), "继续", 24)) _boot.Resume();
-            if (Button(Rect(760f, 410f, 400f, 60f), "保存", 24)) _boot.SaveGame();
-            if (Button(Rect(760f, 490f, 400f, 60f), "设置", 24)) _boot.OpenSettings();
-            if (Button(Rect(760f, 570f, 400f, 60f), "主菜单", 24)) _boot.ReturnToMainMenu();
-            if (Button(Rect(760f, 650f, 400f, 60f), "退出", 24)) _boot.QuitGame();
+            var dim = UIBuilder.Solid(root, "Dim", new Color(0f, 0f, 0f, 0.65f));
+            UIRoot.Stretch(dim.rectTransform);
+
+            var panelRt = UIBuilder.Node(root, "Panel");
+            panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRt.pivot = new Vector2(0.5f, 0.5f);
+            panelRt.anchoredPosition = Vector2.zero;
+            panelRt.sizeDelta = new Vector2(200f, 227f);
+            var panel = panelRt.gameObject.AddComponent<Image>();
+            panel.sprite = UISprites.Panel;
+            panel.type = Image.Type.Sliced;
+            panel.pixelsPerUnitMultiplier = 1f;
+            panel.raycastTarget = false;
+
+            var titleRoot = UIBuilder.Node(panelRt, "Title");
+            UIBuilder.PlaceTopCenter(titleRoot, 10f, 180f, 28f);
+            var title = UIBuilder.Label(titleRoot, "Text", "暂停", 24f, UISprites.Accent, TextAlignmentOptions.Center);
+            UIRoot.Stretch(title.rectTransform);
+
+            AddPanelButton(panelRt, "Resume", "继续", 44f, () => _boot.Resume());
+            AddPanelButton(panelRt, "Save", "保存", 72f, () => _boot.SaveGame());
+            AddPanelButton(panelRt, "Settings", "设置", 100f, () => _boot.OpenSettings());
+            AddPanelButton(panelRt, "MainMenu", "主菜单", 128f, () => _boot.ReturnToMainMenu());
+            AddPanelButton(panelRt, "Quit", "退出", 156f, () => _boot.QuitGame());
+        }
+
+        private static void AddPanelButton(Transform panel, string name, string label, float y, UnityEngine.Events.UnityAction action)
+        {
+            var btn = UIBuilder.TextButton(panel, name, label, 12f, out _, 134f, 20f);
+            UIBuilder.PlaceTopCenter((RectTransform)btn.transform, y, 134f, 20f);
+            btn.onClick.AddListener(action);
         }
 
         // ---------------- 设置（9.5） ----------------
 
-        private void DrawSettings()
+        private void BuildSettings(Transform parent)
         {
-            FillScreen(new Color(0.03f, 0.04f, 0.07f, 0.96f));
-            Panel(Rect(360f, 140f, 1200f, 800f));
-            GUI.Label(Rect(360f, 160f, 1200f, 60f), "设置 · 按键说明", UIFont.Title(Mathf.RoundToInt(36f * _scale)));
+            var root = UIBuilder.Node(parent, "Settings");
+            UIRoot.Stretch(root);
+            _settingsRoot = root.gameObject;
+
+            var bg = UIBuilder.Solid(root, "Bg", new Color(0.03f, 0.04f, 0.07f, 0.96f));
+            UIRoot.Stretch(bg.rectTransform);
+
+            var panelRt = UIBuilder.Node(root, "Panel");
+            panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRt.pivot = new Vector2(0.5f, 0.5f);
+            panelRt.anchoredPosition = Vector2.zero;
+            panelRt.sizeDelta = new Vector2(400f, 267f);
+            var panel = panelRt.gameObject.AddComponent<Image>();
+            panel.sprite = UISprites.Panel;
+            panel.type = Image.Type.Sliced;
+            panel.pixelsPerUnitMultiplier = 1f;
+            panel.raycastTarget = false;
+
+            var titleRoot = UIBuilder.Node(panelRt, "Title");
+            UIBuilder.PlaceTopCenter(titleRoot, 8f, 360f, 28f);
+            var title = UIBuilder.Label(titleRoot, "Text", "设置 · 按键说明", 24f, UISprites.Accent,
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(title.rectTransform);
 
             string[,] keys =
             {
@@ -143,38 +222,57 @@ namespace Kitbash.UI
             {
                 int col = i / 7;
                 int row = i % 7;
-                float x = 480f + col * 520f;
-                float y = 260f + row * 62f;
-                GUI.Label(Rect(x, y, 220f, 40f), keys[i, 0],
-                    UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.85f, 0.88f, 0.95f)));
-                GUI.Label(Rect(x + 220f, y, 280f, 40f), keys[i, 1],
-                    UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.6f, 0.85f, 1f)));
+                float x = 16f + col * 176f;
+                float y = 44f + row * 21f;
+                float w = col == 0 ? 164f : 204f;
+
+                var cell = UIBuilder.Node(panelRt, "Key" + i);
+                UIBuilder.PlaceTopLeft(cell, x, y, w, 16f);
+                var label = UIBuilder.Label(cell, "Text", keys[i, 0] + "   " + keys[i, 1], 12f,
+                    new Color(0.85f, 0.88f, 0.95f), TextAlignmentOptions.Left);
+                UIRoot.Stretch(label.rectTransform);
             }
 
-            GUI.Label(Rect(480f, 760f, 960f, 40f), "本 Demo 无声音，暂不支持改键。",
-                UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.6f, 0.65f, 0.75f)));
+            var noteRoot = UIBuilder.Node(panelRt, "Note");
+            UIBuilder.PlaceTopLeft(noteRoot, 16f, 194f, 360f, 16f);
+            var note = UIBuilder.Label(noteRoot, "Text", "本 Demo 无声音，暂不支持改键。", 12f,
+                new Color(0.6f, 0.65f, 0.75f), TextAlignmentOptions.Left);
+            UIRoot.Stretch(note.rectTransform);
 
-            if (Button(Rect(760f, 830f, 400f, 60f), "返回", 24)) _boot.CloseSettings();
+            var back = UIBuilder.TextButton(panelRt, "Back", "返回", 12f, out _, 134f, 22f);
+            UIBuilder.PlaceTopCenter((RectTransform)back.transform, 226f, 134f, 22f);
+            back.onClick.AddListener(() => _boot.CloseSettings());
         }
 
         // ---------------- 角色面板（9.7） ----------------
 
-        private void DrawCharacterPanel()
+        private void BuildCharacterPanel(Transform parent)
         {
-            FillScreen(new Color(0f, 0f, 0f, 0.6f));
-            Panel(Rect(560f, 220f, 800f, 620f));
-            GUI.Label(Rect(560f, 240f, 800f, 60f), "角色面板", UIFont.Title(Mathf.RoundToInt(36f * _scale)));
+            var root = UIBuilder.Node(parent, "CharacterPanel");
+            UIRoot.Stretch(root);
+            _characterRoot = root.gameObject;
 
-            var weapon = _boot.Weapon;
-            var health = _boot.Combat != null ? _boot.Combat.Health : null;
-            int maxHp = health != null ? health.Max : 20;
-            int atk = 5 + (weapon != null ? weapon.BonusAttack : 0);
-            int def = weapon != null ? weapon.BonusDefensePercent : 0;
-            int aspd = 100 + (weapon != null ? weapon.BonusAttackSpeedPercent : 0);
-            int ls = weapon != null ? weapon.BonusLifestealPercent : 0;
+            var dim = UIBuilder.Solid(root, "Dim", new Color(0f, 0f, 0f, 0.6f));
+            UIRoot.Stretch(dim.rectTransform);
+
+            var panelRt = UIBuilder.Node(root, "Panel");
+            panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRt.pivot = new Vector2(0.5f, 0.5f);
+            panelRt.anchoredPosition = Vector2.zero;
+            panelRt.sizeDelta = new Vector2(267f, 207f);
+            var panel = panelRt.gameObject.AddComponent<Image>();
+            panel.sprite = UISprites.Panel;
+            panel.type = Image.Type.Sliced;
+            panel.pixelsPerUnitMultiplier = 1f;
+            panel.raycastTarget = false;
+
+            var titleRoot = UIBuilder.Node(panelRt, "Title");
+            UIBuilder.PlaceTopCenter(titleRoot, 6f, 240f, 28f);
+            var title = UIBuilder.Label(titleRoot, "Text", "角色面板", 24f, UISprites.Accent,
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(title.rectTransform);
 
             string[] labels = { "生命", "攻击", "攻速", "防御", "吸血" };
-            string[] values = { maxHp.ToString(), atk.ToString(), aspd + "%", def + "%", ls + "%" };
             Color[] colors =
             {
                 new Color(0.85f, 0.3f, 0.3f),
@@ -184,56 +282,76 @@ namespace Kitbash.UI
                 new Color(0.4f, 0.7f, 0.95f)
             };
 
+            var valueFields = new TMP_Text[5];
             for (int i = 0; i < 5; i++)
             {
-                float y = 340f + i * 76f;
-                Fill(Rect(700f, y, 24f, 24f), colors[i]);
-                GUI.Label(Rect(750f, y - 8f, 200f, 40f), labels[i],
-                    UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(0.85f, 0.88f, 0.95f)));
-                GUI.Label(Rect(1000f, y - 8f, 240f, 40f), values[i],
-                    UIFont.Label(Mathf.RoundToInt(24f * _scale), new Color(1f, 0.95f, 0.7f)));
+                float y = 40f + i * 25f;
+
+                var chip = UIBuilder.Solid(panelRt, "Chip" + i, colors[i]);
+                UIBuilder.PlaceTopLeft(chip.rectTransform, 24f, y + 3f, 9f, 9f);
+
+                var nameRoot = UIBuilder.Node(panelRt, "Name" + i);
+                UIBuilder.PlaceTopLeft(nameRoot, 42f, y, 70f, 16f);
+                var nameLabel = UIBuilder.Label(nameRoot, "Text", labels[i], 12f,
+                    new Color(0.85f, 0.88f, 0.95f), TextAlignmentOptions.Left);
+                UIRoot.Stretch(nameLabel.rectTransform);
+
+                var valueRoot = UIBuilder.Node(panelRt, "Value" + i);
+                UIBuilder.PlaceTopLeft(valueRoot, 120f, y, 110f, 16f);
+                valueFields[i] = UIBuilder.Label(valueRoot, "Text", "-", 12f,
+                    new Color(1f, 0.95f, 0.7f), TextAlignmentOptions.Right);
+                UIRoot.Stretch(valueFields[i].rectTransform);
             }
 
-            if (Button(Rect(760f, 740f, 400f, 58f), "关闭 (C / Esc)", 22)) _boot.ToggleCharacterPanel();
+            _charHp = valueFields[0];
+            _charAtk = valueFields[1];
+            _charAspd = valueFields[2];
+            _charDef = valueFields[3];
+            _charLifesteal = valueFields[4];
+
+            var close = UIBuilder.TextButton(panelRt, "Close", "关闭 (C / Esc)", 12f, out _, 134f, 20f);
+            UIBuilder.PlaceTopCenter((RectTransform)close.transform, 172f, 134f, 20f);
+            close.onClick.AddListener(() => _boot.ToggleCharacterPanel());
         }
 
-        // ---------------- 绘制工具 ----------------
-
-        private Rect Rect(float x, float y, float w, float h)
+        private void RefreshCharacterPanel()
         {
-            return new Rect(x * _scale, y * _scale, w * _scale, h * _scale);
+            var weapon = _boot.Weapon;
+            var health = _boot.Combat != null ? _boot.Combat.Health : null;
+
+            if (_charHp != null) _charHp.text = (health != null ? health.Max : 20).ToString();
+            if (_charAtk != null) _charAtk.text = (5 + (weapon != null ? weapon.BonusAttack : 0)).ToString();
+            if (_charAspd != null) _charAspd.text = (100 + (weapon != null ? weapon.BonusAttackSpeedPercent : 0)) + "%";
+            if (_charDef != null) _charDef.text = (weapon != null ? weapon.BonusDefensePercent : 0) + "%";
+            if (_charLifesteal != null) _charLifesteal.text = (weapon != null ? weapon.BonusLifestealPercent : 0) + "%";
         }
 
-        private bool Button(Rect r, string text, int size)
-        {
-            return GUI.Button(r, text, UIFont.Button(Mathf.RoundToInt(size * _scale)));
-        }
+        // ---------------- 构建入口 ----------------
 
-        private void Panel(Rect r)
+        private void EnsureBuilt()
         {
-            Fill(r, new Color(0.08f, 0.09f, 0.12f, 0.98f));
-            Outline(r, new Color(0.42f, 0.45f, 0.55f));
-        }
+            if (_built) return;
+            _built = true;
 
-        private void FillScreen(Color c)
-        {
-            Fill(new Rect(0f, 0f, Screen.width, Screen.height), c);
-        }
+            var uiRoot = UIRoot.Ensure(transform);
 
-        private static void Fill(Rect r, Color c)
-        {
-            Color old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = old;
-        }
+            BuildMainMenu(uiRoot.OverlayLayer);
+            BuildPause(uiRoot.DialogLayer);
+            BuildSettings(uiRoot.OverlayLayer);
+            BuildCharacterPanel(uiRoot.DialogLayer);
 
-        private static void Outline(Rect r, Color c)
-        {
-            Fill(new Rect(r.x, r.y, r.width, 2f), c);
-            Fill(new Rect(r.x, r.yMax - 2f, r.width, 2f), c);
-            Fill(new Rect(r.x, r.y, 2f, r.height), c);
-            Fill(new Rect(r.xMax - 2f, r.y, 2f, r.height), c);
+            // toast 放在最上层
+            var toastRoot = UIBuilder.Node(uiRoot.OverlayLayer, "Toast");
+            UIBuilder.PlaceBottomCenter(toastRoot, 74f, 500f, 16f);
+            _toastLabel = UIBuilder.Label(toastRoot, "Text", string.Empty, 12f, UISprites.Accent,
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(_toastLabel.rectTransform);
+            _toastLabel.gameObject.SetActive(false);
+
+            _mainRoot.SetActive(false);
+            _pauseRoot.SetActive(false);
+            _settingsRoot.SetActive(false);
+            _characterRoot.SetActive(false);
         }
     }
 }

@@ -5,9 +5,9 @@
 ## 当前状态
 
 - **日期**：2026-12-12
-- **里程碑**：M0–M8 ✅ → v1.1 / v1.2 反馈修正 ✅ → **v1.3 第 8 条美术替换 ✅**
+- **里程碑**：M0–M8 ✅ → v1.1 / v1.2 反馈修正 ✅ → **v1.3 第 8 条美术替换 ✅ → v1.4 第 16 条 UI 翻新 ✅（IMGUI → uGUI + TMP）**
 - **构建**：`Build/Windows/Kitbash.exe`（Unity 6000.3.23f1，Windows x64）
-- **交付**：`Build/Kitbash_v1.2_feedback_win64.zip`（37.5 MB，尚未重新打包 v1.3）；验收说明见 demo策划文件/Kitbash_验收说明_v1.0.docx（未更新到 v1.3）
+- **交付**：`Build/Kitbash_v1.4_win64.zip`；验收说明见 demo策划文件/Kitbash_验收说明_v1.0.docx（**未更新到 v1.4**）
 
 ## 已完成
 
@@ -193,7 +193,69 @@ DCSS 地砖本身很暗（`rect_gray` 平均亮度 ~20/255），直接接入实�
 - 地面变体是"整块矩形一个变体"，不是逐格随机；走廊地面同理。
 - 房间暖色/主题化（不同层不同砖色）未做。
 
-### 尚未处理（下一轮专项）
+### 尚未处理（v1.3 之后）
 
-- 16：全局 UI 的美术翻新（需先把 IMGUI 迁到 uGUI + TMP）
 - 18b：无法找到或不适用的素材清单，交给作者自绘
+
+## 反馈修正 v1.4 — 第 16 条 UI 翻新（2026-12-12）
+
+第 16 条（全局像素 UI 翻新）完成：**IMGUI 全部迁到 uGUI + TextMeshPro**，全项目 `OnGUI` 归零。
+
+### 为什么必须先迁移
+
+IMGUI 的 `OnGUI` 画出来的东西不在 UI 层级里，Pipeline / 编辑器读不到，也没法做成套的九宫格皮肤。
+迁移方向定为 **uGUI + TMP**（`com.unity.ugui 2.0.0` 已装，含 TMP，无需额外装包）。
+
+### 前置资源（踩过的坑，重要）
+
+1. **TMP Essential Resources 必须手动解包。**
+   `AssetDatabase.ImportPackage(..., interactive:false)` 在 batchmode 下**不报错但不落盘**，
+   所以用 `Tools/import_tmp_essentials.py` 直接解 `.unitypackage`（tar.gz + GUID 目录结构）。
+2. **像素字体资产要用 `RASTER_HINTED`，不能用 `RASTER`。**
+   ark12 是 12px 像素字体，靠 hinting 把笔画对齐整数像素；无 hinting 的 RASTER 会把 1px 细笔画
+   抗锯齿掉，实测「攻 / 防 / 充」等字直接缺笔。
+3. **字体资产的图集与材质必须在 `CreateAsset` 之后 `AddObjectToAsset`。**
+   顺序反了子资产会丢，运行时 TMP 加载字体直接 NRE（表现为所有文字都不显示）。
+
+### 基础层
+
+| 文件 | 作用 |
+|---|---|
+| `UI/UIRoot.cs` | Overlay Canvas + `ConstantPixelSize`，缩放因子取 `round(屏高/360)` 的整数；设计分辨率 **640×360**，与 Pixel Perfect Camera 网格对齐。另负责补 EventSystem |
+| `UI/UISprites.cs` | 程式化像素皮肤：面板/格子/按钮九宫格 + 选中框 + 纯白块，PPU=1（1 贴图像素 = 1 Canvas 单位） |
+| `UI/UIBuilder.cs` | RectTransform 摆放、文字、进度条、按钮的统一构建入口 |
+| `UI/UiClickTarget.cs` | 指针事件桥，把左键/右键/悬停转成回调 |
+| `UI/UIFont.cs` | 只保留 TMP 字体资产入口（IMGUI 的 GUIStyle 辅助已删） |
+| `Editor/UiAssetBuilder.cs` | 导入 TMP 资源 + 烘焙 `Resources/UI/ArkPixel12.asset` |
+
+### 已迁移界面（7 个文件全部）
+
+`HudDebug`（局内 HUD）、`MenuUI`（主菜单/暂停/设置/角色面板）、`InventoryUI`（背包 + 右键菜单 + 悬停提示）、
+`ShopDialogUI`、`VictoryDialogUI`、`MinimapUI`（小地图 + 大地图，改为池化重建而非每帧重画）、`LoadingScreen`。
+
+**所有界面都保持了原有的公开 API**，`GameBootstrap` / `AutoTestRunner` 一行没改。
+
+### 字号规则（关键约定）
+
+像素字体最锐利的字号是 **12 Canvas 单位 = 1080p 下 36px**，字号只能取 12 的整数倍。
+- v1.2 的「条内 14px」不是 12 的倍数，本来就是糊的，正是「颗粒不一致」的来源之一
+- 排版尺寸可任取整数单位（1 单位 = 1080p 下 3px），只有**字号**受 12 的倍数约束
+
+### v1.4 验证
+
+| 项 | 结果 |
+|---|---|
+| 构建 | ✅ `BuildResult=Succeeded errors=0` |
+| `-autotest` | ✅ 24 张截图全通过，Player.log 异常 0 |
+| `-menutest` | ✅ 主菜单正常 |
+| `-uitest` | ✅ 暂停 / 设置 / 角色面板 / 存档 4 张正常 |
+| `-loadingtest` | ✅ 白屏 + 进度条 + 「加载中…」正常 |
+| 残留 IMGUI | ✅ 全项目 `OnGUI` 计数 0 |
+
+### v1.4 已知遗留
+
+- **主角仍是程序化占位图**（第 5.3 节清单第 2 项），与小怪精度差距明显，是当前最扎眼的视觉短板。
+- Boss / 传送门 / 宝箱 / 篝火 / 宝石 / 锁 / 武器图标 / 特效仍是程序化占位。
+- 背包的雾化背景改成半透明深色遮罩（uGUI 下做毛玻璃成本高，观感接近）。
+- 小地图符号仍是字母 S/E/M/C/B（沿用原简化）。
+- 验收文档仍是 v1.0，未更新到 v1.4。

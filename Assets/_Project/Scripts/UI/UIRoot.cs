@@ -61,6 +61,15 @@ namespace Kitbash.UI
 
             gameObject.AddComponent<GraphicRaycaster>();
 
+            // uGUI 的点击必须靠 EventSystem 派发；场景里原本只有 Bootstrap，这里补一个
+            if (UnityEngine.EventSystems.EventSystem.current == null)
+            {
+                var es = new GameObject("EventSystem");
+                es.transform.SetParent(transform, false);
+                es.AddComponent<UnityEngine.EventSystems.EventSystem>();
+                es.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+            }
+
             HudLayer = CreateLayer("HudLayer");
             DialogLayer = CreateLayer("DialogLayer");
             OverlayLayer = CreateLayer("OverlayLayer");
@@ -75,6 +84,19 @@ namespace Kitbash.UI
             rt.SetParent(transform, false);
             Stretch(rt);
             return rt;
+        }
+
+        /// <summary>当前生效的整数缩放因子（1 Canvas 单位 = ScaleFactor 个屏幕像素）。</summary>
+        public static float ScaleFactor =>
+            _instance != null && _instance._scaler != null && _instance._scaler.scaleFactor > 0f
+                ? _instance._scaler.scaleFactor
+                : 1f;
+
+        /// <summary>屏幕像素坐标（左下原点）→ Canvas 坐标（左上原点）。</summary>
+        public static Vector2 ScreenToCanvas(Vector2 screenPos)
+        {
+            float k = ScaleFactor;
+            return new Vector2(screenPos.x / k, (Screen.height - screenPos.y) / k);
         }
 
         /// <summary>把 RectTransform 拉满父容器。</summary>
