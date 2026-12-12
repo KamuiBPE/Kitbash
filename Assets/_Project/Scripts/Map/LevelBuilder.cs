@@ -49,14 +49,22 @@ namespace Kitbash.Map
 
             Vector2 c = new Vector2(xMin + w * 0.5f, yMin + h * 0.5f);
 
+            // 入口小前厅的几何先算出来，因为大厅右墙的门洞要和它对齐
+            const int VestibuleHeight = 4;
+            const int VestibuleWidth = 5;
+            int vx = xMax - 1;                                    // 与大厅右墙那一列重叠，门槛处地板连续
+            int vy = yMin + (h - VestibuleHeight) / 2;
+            int doorCenterY = vy + VestibuleHeight / 2;           // 门洞中心 = 侧厅竖直中心
+
             // 大厅地板
             SpawnTiles(root, "LobbyFloor", new RectInt(xMin, yMin, w, h), false, FloorOrder);
 
-            // 四面墙（含四角），右侧留 3 格宽的入口门洞
+            // 四面墙（含四角）；右侧门洞的宽度与中心都取侧厅的，保证开口正好落在侧厅范围内。
+            // v1.5 曾把中心写成 yMax-1，开口跑到 y=2..4，被侧厅顶墙堵死，侧厅和传送门完全进不去。
             BuildWallRow(root, "LobbyWallTop", xMin - 1, xMax + 1, yMax, true, 0, 0);
             BuildWallRow(root, "LobbyWallBottom", xMin - 1, xMax + 1, yMin - 1, true, 0, 0);
             BuildWallCol(root, "LobbyWallLeft", yMin - 1, yMax + 1, xMin - 1, false, 0, 0);
-            BuildWallCol(root, "LobbyWallRight", yMin - 1, yMax + 1, xMax, false, yMax - 1, 3);
+            BuildWallCol(root, "LobbyWallRight", yMin - 1, yMax + 1, xMax, false, doorCenterY, VestibuleHeight);
 
             // 大厅四角墙角块
             CreateCorner(root, "LobbyCorner_NE", new Vector2(xMax + 0.5f, yMax + 0.5f));
@@ -64,19 +72,18 @@ namespace Kitbash.Map
             CreateCorner(root, "LobbyCorner_SE", new Vector2(xMax + 0.5f, yMin - 0.5f));
             CreateCorner(root, "LobbyCorner_SW", new Vector2(xMin - 0.5f, yMin - 0.5f));
 
-            // 入口小前厅（左侧与大厅门洞相通）：4×4，取偶数
-            int vx = xMax - 1;            // 与大厅门洞那一列重叠，保证连通
-            int vy = yMin + (h - 4) / 2;
-            SpawnTiles(root, "LobbyVestibule", new RectInt(vx, vy, 5, 4), false, FloorOrder);
-
-            BuildWallRow(root, "VestibuleTop", vx, vx + 6, vy + 4, true, 0, 0);
-            BuildWallRow(root, "VestibuleBottom", vx, vx + 6, vy - 1, true, 0, 0);
-            BuildWallCol(root, "VestibuleRight", vy - 1, vy + 5, vx + 5, false, 0, 0);
+            // 侧厅地板 + 上下右三面墙（左侧敞开，接大厅门洞）
+            SpawnTiles(root, "LobbyVestibule",
+                new RectInt(vx, vy, VestibuleWidth, VestibuleHeight), false, FloorOrder);
+            BuildWallRow(root, "VestibuleTop", vx, vx + VestibuleWidth + 1, vy + VestibuleHeight, true, 0, 0);
+            BuildWallRow(root, "VestibuleBottom", vx, vx + VestibuleWidth + 1, vy - 1, true, 0, 0);
+            BuildWallCol(root, "VestibuleRight", vy - 1, vy + VestibuleHeight + 1, vx + VestibuleWidth, false, 0, 0);
 
             // 进入地牢的入口传送门
             var portal = new GameObject("LobbyPortal");
             portal.transform.SetParent(root, false);
-            portal.transform.position = new Vector2(vx + 3.5f, vy + 2f);
+            // 传送门放在侧厅正中，玩家从大厅门洞直着往右走就能碰到
+            portal.transform.position = new Vector2(vx + VestibuleWidth * 0.5f, vy + VestibuleHeight * 0.5f);
             var portalSr = portal.AddComponent<SpriteRenderer>();
             portalSr.sprite = PixelArt.PortalSprite();
             portalSr.sortingOrder = 2;
