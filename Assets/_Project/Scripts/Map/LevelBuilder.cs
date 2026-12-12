@@ -64,7 +64,7 @@ namespace Kitbash.Map
             BuildWallRow(root, "LobbyWallTop", xMin - 1, xMax + 1, yMax, true, 0, 0);
             BuildWallRow(root, "LobbyWallBottom", xMin - 1, xMax + 1, yMin - 1, true, 0, 0);
             BuildWallCol(root, "LobbyWallLeft", yMin - 1, yMax + 1, xMin - 1, false, 0, 0);
-            BuildWallCol(root, "LobbyWallRight", yMin - 1, yMax + 1, xMax, false, doorCenterY, VestibuleHeight);
+            BuildWallCol(root, "LobbyWallRight", yMin - 1, yMax + 1, xMax, false, VestibuleHeight, doorCenterY);
 
             // 大厅四角墙角块
             CreateCorner(root, "LobbyCorner_NE", new Vector2(xMax + 0.5f, yMax + 0.5f));

@@ -343,3 +343,25 @@ gem_0..7 各 16²、lock 12²。
 
 **验证**：batchmode 自检 `-executeMethod Kitbash.EditorTools.AutoOpenMainScene.SelfCheck` → **PASS**
 （空白场景判定为 true、已打开真实场景后判定为 false、实际打开后路径为 `Assets/_Project/Scenes/Main.unity`）
+
+## v1.10 — 修复初始房进不去传送门（2026-12-12）
+
+**现象**：初始房（大厅）往右走无法进入侧厅，传送门拿不到。
+
+**根因**：v1.5 重写大厅时门洞位置写错。
+- 大厅右墙在 `x=-95`，门洞被写成 `doorCenter = yMax-1 = 3` → 开口落在 `y=2..4`
+- 但侧厅只覆盖 `y=-2..1`，且侧厅**顶墙正好在 `y=2`** → 门洞被堵死，侧厅与传送门完全封闭
+- 修法：门洞的宽度与中心直接取侧厅几何（宽 = 侧厅高 4，中心 = 侧厅竖直中心 0），不再写魔数
+
+**中途踩的坑**：`BuildWallCol` 的签名是 `(doorWidth, doorCenter)`，第一次修复把两个参数传反了，
+`doorWidth` 变成 0 → 等于没开门洞。**这是新加的 `LobbyPathValidation` 自动查出来的**，否则又要靠试玩才发现。
+
+**新增校验**：`Scripts/Editor/LobbyPathValidation.cs`
+用玩家真实碰撞半径（0.28）沿「大厅中心 → 传送门」每 0.1 单位做圆重叠采样，并单独检查门洞位置是否通畅。
+以后这类「房间/门洞对不齐」的问题可以自动抓出来。
+
+**验证**：
+- `-executeMethod Kitbash.EditorTools.LobbyPathValidation.Run` → **PASS**（路径畅通、门洞通畅）
+- 构建 `errors=0`
+- `-autotest` 24 张通过（autotest 本身就要从大厅走进传送门进地牢，端到端验证了连通性）
+- Player.log 异常 0
