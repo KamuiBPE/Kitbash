@@ -1,6 +1,7 @@
 // UIFont.cs
 // 作用：统一加载像素中文字体（Ark Pixel 12px）并生成 IMGUI 样式，保证全 UI 字体一致。
 // 技巧：字体放在 Resources/Fonts/ark12.ttf；找不到时回退系统字体，不至于整屏方框。
+using TMPro;
 using UnityEngine;
 
 namespace Kitbash.UI
@@ -10,6 +11,28 @@ namespace Kitbash.UI
     {
         private static Font _font;
         private static bool _loaded;
+
+        private static TMP_FontAsset _tmp;
+        private static bool _tmpLoaded;
+
+        /// <summary>
+        /// uGUI + TMP 用的像素字体资产（由 Editor/UiAssetBuilder 从 ark12.ttf 烘焙，12px RASTER）。
+        /// 字号取 12 或整数倍时与字体原生像素 1:1，最锐利。
+        /// </summary>
+        public static TMP_FontAsset Tmp
+        {
+            get
+            {
+                if (_tmpLoaded) return _tmp;
+                _tmpLoaded = true;
+                _tmp = Resources.Load<TMP_FontAsset>("UI/ArkPixel12");
+                if (_tmp == null)
+                {
+                    Debug.LogWarning("[UI] 未找到 Resources/UI/ArkPixel12.asset，TMP 文字会退化成默认字体");
+                }
+                return _tmp;
+            }
+        }
 
         public static Font Get()
         {

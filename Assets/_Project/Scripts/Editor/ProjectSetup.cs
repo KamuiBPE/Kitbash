@@ -22,9 +22,10 @@ namespace Kitbash.EditorTools
             ApplyPlayerSettings();
             ApplyUrp();
             EnsureMainScene();
+            UiAssetBuilder.Build();   // TMP 必需资源 + 像素字体资产（uGUI 迁移的前置）
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[Kitbash] 工程配置完成：PlayerSettings / URP / Main 场景已就绪。");
+            Debug.Log("[Kitbash] 工程配置完成：PlayerSettings / URP / Main 场景 / UI 资源已就绪。");
         }
 
         /// <summary>分辨率、色彩空间、产品名等基础设置；锁定 720p 窗口与 1080p 全屏两种档位。</summary>

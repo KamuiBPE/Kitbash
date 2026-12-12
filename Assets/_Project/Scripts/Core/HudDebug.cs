@@ -1,15 +1,18 @@
 // HudDebug.cs
-// 作用：M7 的正式 HUD——血条/技力/回血充能、金币、层数、Boss 血条、蓄力条、交互提示，全中文像素字体。
-// 技巧：IMGUI 直接绘制，尺寸按 1920×1080 设计后随屏幕高度缩放；数值居中显示，对应 9.3。
+// 作用：局内 HUD——生命/技力/回血充能三条、面板数值、层数与金币、Boss 血条、蓄力条、交互提示、死亡提示。
+// 技巧：v1.4 起从 IMGUI 迁到 uGUI（Canvas + TMP 像素字体）。Canvas 用 640×360 设计分辨率、整数像素缩放，
+//       所以所有尺寸都按“游戏像素”书写，和 Pixel Perfect Camera 的网格对齐，不再是随屏幕高度浮动的 IMGUI 坐标。
+using TMPro;
 using UnityEngine;
-using Kitbash.Weapons;
+using UnityEngine.UI;
 using Kitbash.Combat;
 using Kitbash.Map;
 using Kitbash.UI;
+using Kitbash.Weapons;
 
 namespace Kitbash
 {
-    /// <summary>局内 HUD。</summary>
+    /// <summary>局内 HUD（uGUI 实现，对外 API 与 IMGUI 版一致）。</summary>
     public class HudDebug : MonoBehaviour
     {
         private PlayerController _player;
@@ -24,6 +27,16 @@ namespace Kitbash
 
         public bool Visible = true;
 
+        // ---- uGUI 部件 ----
+        private bool _built;
+        private RectTransform _hudRoot;
+        private Image _hpFill, _techFill, _healFill, _chargeFill, _bossFill;
+        private GameObject _chargeRoot, _bossRoot, _dyingRoot;
+        private TMP_Text _hpText, _techText, _healText, _bossText;
+        private TMP_Text _weaponLabel, _infoLabel, _goldLabel, _lobbyLabel, _promptLabel;
+
+        private const float BarsWidth = 150f;
+
         public void Bind(PlayerController player) => _player = player;
         public void BindCombat(PlayerCombat combat) => _combat = combat;
         public void SetInfo(int layer, int seed, RoomGraph graph) => _info = "第 " + layer + " 层";
@@ -36,105 +49,205 @@ namespace Kitbash
         public void SetWeapon(WeaponRuntime weapon, WeaponType type)
         {
             if (weapon == null) return;
-            _weaponInfo = string.Format("攻击 {0}  防御 {1}%  攻速 {2}%  吸血 {3}%",
+            // 中文物品名在 WeaponText 里，HUD 只要数值面板
+            _weaponInfo = string.Format("攻击 {0}   防御 {1}%   攻速 {2}%   吸血 {3}%",
                 5 + weapon.BonusAttack,
                 weapon.BonusDefensePercent,
                 100 + weapon.BonusAttackSpeedPercent,
                 weapon.BonusLifestealPercent);
         }
 
-        private void OnGUI()
+        private void Update()
         {
+            // IMGUI 版靠“不绘制”隐藏，uGUI 必须显式关掉节点，否则背包/暂停时 HUD 会透在后面
+            if (_hudRoot != null && _hudRoot.gameObject.activeSelf != Visible)
+            {
+                _hudRoot.gameObject.SetActive(Visible);
+            }
+
             if (!Visible || _player == null) return;
 
-            float scale = Screen.height / 1080f;
-            var label = UIFont.Label(Mathf.RoundToInt(36f * scale));
+            EnsureBuilt();
+            RefreshDynamic();
+        }
+
+        /// <summary>首次需要时建出整棵 HUD 层级（挂在 UIRoot 的 HudLayer 下）。</summary>
+        private void EnsureBuilt()
+        {
+            if (_built) return;
+            _built = true;
+
+            var root = UIRoot.Ensure(transform);
+            _hudRoot = UIBuilder.Node(root.HudLayer, "Hud");
+            UIRoot.Stretch(_hudRoot);
 
             // 左上：生命 / 技力 / 回血充能
+            // 注意：像素字体的锐利尺寸是 12 Canvas 单位（1080p 下 36px），字号不能再小，
+            // 所以三条血条的高度必须容得下 12 号字（含 TMP 行高），否则文字会被裁切。
+            _hpFill = MakeBar("HpBar", 5f, 5f, BarsWidth, 18f, new Color(0.78f, 0.18f, 0.18f), out _hpText);
+            _techFill = MakeBar("TechBar", 5f, 26f, BarsWidth, 16f, new Color(0.28f, 0.55f, 0.95f), out _techText);
+            _healFill = MakeBar("HealBar", 5f, 45f, 180f, 14f, new Color(0.95f, 0.6f, 0.2f), out _healText);
+
+            // 面板数值
+            var statsRoot = UIBuilder.Node(_hudRoot, "WeaponStats");
+            UIBuilder.PlaceTopLeft(statsRoot, 5f, 63f, 320f, 16f);
+            _weaponLabel = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextMain,
+                TextAlignmentOptions.Left);
+            UIRoot.Stretch(_weaponLabel.rectTransform);
+
+            // 初始房操作提示
+            var lobbyRoot = UIBuilder.Node(_hudRoot, "LobbyHint");
+            UIBuilder.PlaceTopLeft(lobbyRoot, 5f, 81f, 500f, 16f);
+            _lobbyLabel = UIBuilder.Label(lobbyRoot, "Text",
+                "初始房：WASD 移动，F 选择武器 / 进入地牢", 12f, UISprites.TextMain, TextAlignmentOptions.Left);
+            UIRoot.Stretch(_lobbyLabel.rectTransform);
+
+            // 右上：层数与金币（小地图下方）
+            var infoRoot = UIBuilder.Node(_hudRoot, "LayerInfo");
+            UIBuilder.PlaceTopRight(infoRoot, 96f, 62f, 110f, 16f);
+            _infoLabel = UIBuilder.Label(infoRoot, "Text", string.Empty, 12f, UISprites.Accent,
+                TextAlignmentOptions.Right);
+            UIRoot.Stretch(_infoLabel.rectTransform);
+
+            var goldRoot = UIBuilder.Node(_hudRoot, "GoldInfo");
+            UIBuilder.PlaceTopRight(goldRoot, 96f, 80f, 110f, 16f);
+            _goldLabel = UIBuilder.Label(goldRoot, "Text", "金币 0", 12f, UISprites.Accent,
+                TextAlignmentOptions.Right);
+            UIRoot.Stretch(_goldLabel.rectTransform);
+
+            // 交互提示（底部居中）
+            var promptRoot = UIBuilder.Node(_hudRoot, "Prompt");
+            UIBuilder.PlaceBottomCenter(promptRoot, 34f, 470f, 28f);
+            _promptLabel = UIBuilder.Label(promptRoot, "Text", string.Empty, 12f, new Color(1f, 0.9f, 0.4f),
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(_promptLabel.rectTransform);
+
+            // Boss 血条（顶部居中）
+            var bossRoot = UIBuilder.Node(_hudRoot, "BossBar");
+            UIBuilder.PlaceTopCenter(bossRoot, 5f, 267f, 17f);
+            _bossRoot = bossRoot.gameObject;
+            var bossBack = UIBuilder.Solid(bossRoot, "Back", new Color(0f, 0f, 0f, 0.72f));
+            UIRoot.Stretch(bossBack.rectTransform);
+            _bossFill = UIBuilder.Solid(bossRoot, "Fill", new Color(0.85f, 0.15f, 0.15f));
+            var bfrt = _bossFill.rectTransform;
+            bfrt.anchorMin = new Vector2(0f, 0f);
+            bfrt.anchorMax = new Vector2(1f, 1f);
+            bfrt.offsetMin = new Vector2(2f, 2f);
+            bfrt.offsetMax = new Vector2(-2f, -2f);
+            _bossFill.type = Image.Type.Filled;
+            _bossFill.fillMethod = Image.FillMethod.Horizontal;
+            _bossFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            _bossText = UIBuilder.Label(bossRoot, "Text", string.Empty, 12f, Color.white,
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(_bossText.rectTransform);
+            _bossRoot.SetActive(false);
+
+            // 蓄力条（跟随角色，世界坐标 → 屏幕坐标）
+            var chargeRoot = UIBuilder.Node(_hudRoot, "ChargeBar");
+            chargeRoot.anchorMin = chargeRoot.anchorMax = new Vector2(0f, 1f);
+            chargeRoot.pivot = new Vector2(0f, 1f);
+            chargeRoot.sizeDelta = new Vector2(34f, 6f);
+            _chargeRoot = chargeRoot.gameObject;
+            var chargeBack = UIBuilder.Solid(chargeRoot, "Back", new Color(0f, 0f, 0f, 0.72f));
+            UIRoot.Stretch(chargeBack.rectTransform);
+            _chargeFill = UIBuilder.Solid(chargeRoot, "Fill", new Color(1f, 0.85f, 0.3f));
+            var cfrt = _chargeFill.rectTransform;
+            cfrt.anchorMin = new Vector2(0f, 0f);
+            cfrt.anchorMax = new Vector2(1f, 1f);
+            cfrt.offsetMin = new Vector2(1f, 1f);
+            cfrt.offsetMax = new Vector2(-1f, -1f);
+            _chargeFill.type = Image.Type.Filled;
+            _chargeFill.fillMethod = Image.FillMethod.Horizontal;
+            _chargeFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            _chargeRoot.SetActive(false);
+
+            // 死亡提示（不用 "你已倒下" 的描边，保持像素字体原样）
+            var dyingRoot = UIBuilder.Node(_hudRoot, "Dying");
+            dyingRoot.anchorMin = dyingRoot.anchorMax = new Vector2(0.5f, 0.5f);
+            dyingRoot.pivot = new Vector2(0.5f, 0.5f);
+            dyingRoot.anchoredPosition = new Vector2(0f, 34f);
+            dyingRoot.sizeDelta = new Vector2(300f, 34f);
+            _dyingRoot = dyingRoot.gameObject;
+            var dyingText = UIBuilder.Label(dyingRoot, "Text", "你已倒下", 24f, new Color(0.95f, 0.2f, 0.2f),
+                TextAlignmentOptions.Center);
+            UIRoot.Stretch(dyingText.rectTransform);
+            _dyingRoot.SetActive(false);
+        }
+
+        /// <summary>建一条带内嵌文字的血条，返回填充 Image。</summary>
+        private Image MakeBar(string name, float x, float y, float w, float h, Color color, out TMP_Text label)
+        {
+            var root = UIBuilder.Node(_hudRoot, name);
+            UIBuilder.PlaceTopLeft(root, x, y, w, h);
+
+            var back = UIBuilder.Solid(root, "Back", new Color(0f, 0f, 0f, 0.72f));
+            UIRoot.Stretch(back.rectTransform);
+
+            var fill = UIBuilder.Solid(root, "Fill", color);
+            var frt = fill.rectTransform;
+            frt.anchorMin = new Vector2(0f, 0f);
+            frt.anchorMax = new Vector2(1f, 1f);
+            frt.offsetMin = new Vector2(1f, 1f);
+            frt.offsetMax = new Vector2(-1f, -1f);
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            fill.fillOrigin = (int)Image.OriginHorizontal.Left;
+
+            label = UIBuilder.Label(root, "Text", string.Empty, 12f, Color.white, TextAlignmentOptions.Center);
+            UIRoot.Stretch(label.rectTransform);
+            return fill;
+        }
+
+        /// <summary>每帧刷新数值（IMGUI 版是每帧重画，这里改成改属性）。</summary>
+        private void RefreshDynamic()
+        {
+            if (_hudRoot == null) return;
+
             if (_combat != null && _combat.Health != null)
             {
-                Bar(new Rect(16f * scale, 16f * scale, 460f * scale, 38f * scale),
-                    _combat.Health.Current / (float)_combat.Health.Max,
-                    new Color(0.78f, 0.18f, 0.18f),
-                    string.Format("生命 {0} / {1}", _combat.Health.Current, _combat.Health.Max), scale);
+                _hpFill.fillAmount = Mathf.Clamp01(_combat.Health.Current / (float)_combat.Health.Max);
+                _hpText.text = string.Format("生命 {0} / {1}", _combat.Health.Current, _combat.Health.Max);
 
-                Bar(new Rect(16f * scale, 58f * scale, 460f * scale, 36f * scale),
-                    _combat.Tech / (float)_combat.MaxTech,
-                    new Color(0.28f, 0.55f, 0.95f),
-                    string.Format("技力 {0} / {1}", _combat.Tech, _combat.MaxTech), scale);
+                _techFill.fillAmount = Mathf.Clamp01(_combat.Tech / (float)_combat.MaxTech);
+                _techText.text = string.Format("技力 {0} / {1}", _combat.Tech, _combat.MaxTech);
 
-                Bar(new Rect(16f * scale, 98f * scale, 560f * scale, 34f * scale),
-                    _combat.HealEnergy / 10f,
-                    new Color(0.95f, 0.6f, 0.2f),
-                    string.Format("回血充能 {0} / 10", _combat.HealEnergy), scale);
+                _healFill.fillAmount = Mathf.Clamp01(_combat.HealEnergy / 10f);
+                _healText.text = string.Format("回血充能 {0} / 10", _combat.HealEnergy);
 
-                GUI.Label(new Rect(16f * scale, 136f * scale, 900f * scale, 48f * scale), _weaponInfo, label);
+                _weaponLabel.text = _weaponInfo;
             }
 
-            // 小地图下方：层数 + 金币
-            var infoStyle = UIFont.Label(Mathf.RoundToInt(36f * scale), new Color(0.95f, 0.9f, 0.6f));
-            GUI.Label(new Rect(Screen.width - 330f * scale, 190f * scale, 320f * scale, 44f * scale), _info, infoStyle);
-            GUI.Label(new Rect(Screen.width - 330f * scale, 236f * scale, 320f * scale, 44f * scale),
-                "金币 " + _gold, infoStyle);
+            _infoLabel.text = _info;
+            _goldLabel.text = "金币 " + _gold;
+            _lobbyLabel.gameObject.SetActive(_inLobby);
+            _promptLabel.text = _prompt;
+            _promptLabel.gameObject.SetActive(!string.IsNullOrEmpty(_prompt));
 
-            if (_inLobby)
+            // 蓄力条
+            bool charging = _combat != null && _combat.IsCharging && Camera.main != null;
+            _chargeRoot.SetActive(charging);
+            if (charging)
             {
-                GUI.Label(new Rect(16f * scale, 184f * scale, 1500f * scale, 48f * scale),
-                    "初始房：WASD 移动，F 选择武器 / 进入地牢", label);
-            }
-
-            // 交互提示
-            if (!string.IsNullOrEmpty(_prompt))
-            {
-                var promptStyle = UIFont.Label(Mathf.RoundToInt(36f * scale), new Color(1f, 0.9f, 0.4f), TextAnchor.MiddleCenter);
-                GUI.Label(new Rect(Screen.width * 0.5f - 700f * scale, Screen.height - 180f * scale,
-                    1400f * scale, 96f * scale), _prompt, promptStyle);
-            }
-
-            // 蓄力条（跟随角色）
-            if (_combat != null && _combat.IsCharging && Camera.main != null)
-            {
+                _chargeFill.fillAmount = Mathf.Clamp01(_combat.ChargeRatio);
                 Vector3 sp = Camera.main.WorldToScreenPoint(_player.transform.position + Vector3.up * 1.5f);
-                Bar(new Rect(sp.x - 50f * scale, Screen.height - sp.y, 100f * scale, 16f * scale),
-                    _combat.ChargeRatio, new Color(1f, 0.85f, 0.3f), string.Empty, scale);
+                // 屏幕坐标（左下原点 / 像素）→ Canvas 坐标（左上原点 / 单位）
+                float scale = Screen.height / UIRoot.DesignHeight;
+                float cx = sp.x / scale;
+                float cy = (Screen.height - sp.y) / scale;
+                var rt = (RectTransform)_chargeRoot.transform;
+                rt.anchoredPosition = new Vector2(cx - 17f, -cy);
             }
 
             // Boss 血条
-            if (_bossHealth != null && !_bossHealth.IsDead)
+            bool showBoss = _bossHealth != null && !_bossHealth.IsDead;
+            if (_bossRoot.activeSelf != showBoss) _bossRoot.SetActive(showBoss);
+            if (showBoss)
             {
-                Bar(new Rect(Screen.width * 0.5f - 400f * scale, 12f * scale, 800f * scale, 46f * scale),
-                    _bossHealth.Current / (float)_bossHealth.Max,
-                    new Color(0.85f, 0.15f, 0.15f),
-                    string.Format("Boss {0} / {1}", _bossHealth.Current, _bossHealth.Max), scale);
+                _bossFill.fillAmount = Mathf.Clamp01(_bossHealth.Current / (float)_bossHealth.Max);
+                _bossText.text = string.Format("Boss {0} / {1}", _bossHealth.Current, _bossHealth.Max);
             }
 
-            if (_dying)
-            {
-                var style = UIFont.Label(Mathf.RoundToInt(72f * scale), new Color(0.95f, 0.2f, 0.2f), TextAnchor.MiddleCenter);
-                style.fontStyle = FontStyle.Bold;
-                GUI.Label(new Rect(0f, Screen.height * 0.38f, Screen.width, 100f * scale), "你已倒下", style);
-            }
-        }
-
-        private static void Bar(Rect rect, float fill, Color color, string label, float scale)
-        {
-            Color old = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.72f);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-
-            GUI.color = color;
-            GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 2f,
-                (rect.width - 4f) * Mathf.Clamp01(fill), rect.height - 4f), Texture2D.whiteTexture);
-            GUI.color = old;
-
-            if (string.IsNullOrEmpty(label)) return;
-            var style = UIFont.Label(Mathf.RoundToInt(14f * scale), Color.white, TextAnchor.MiddleCenter);
-            GUI.Label(rect, label, style);
+            if (_dyingRoot.activeSelf != _dying) _dyingRoot.SetActive(_dying);
         }
     }
 }
-
-
-
-
-
