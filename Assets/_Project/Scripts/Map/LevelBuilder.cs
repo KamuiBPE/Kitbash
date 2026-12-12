@@ -52,9 +52,17 @@ namespace Kitbash.Map
                 new Vector2(c.x + w * 0.5f + 0.5f, c.y - h * 0.5f - 0.5f),
                 new Vector2(c.x + w * 0.5f + 0.5f, c.y + h * 0.5f + 0.5f), false, c.y, 3);
 
+            // 大厅四角墙角块
+            float lobbyCx = w * 0.5f + 0.5f;
+            float lobbyCy = h * 0.5f + 0.5f;
+            CreateCorner(root, "LobbyCorner_NE", new Vector2(c.x + lobbyCx, c.y + lobbyCy));
+            CreateCorner(root, "LobbyCorner_NW", new Vector2(c.x - lobbyCx, c.y + lobbyCy));
+            CreateCorner(root, "LobbyCorner_SE", new Vector2(c.x + lobbyCx, c.y - lobbyCy));
+            CreateCorner(root, "LobbyCorner_SW", new Vector2(c.x - lobbyCx, c.y - lobbyCy));
+
             // 入口小前厅（左侧与大厅门洞相通）
             Vector2 vestibule = new Vector2(c.x + w * 0.5f + 2f, c.y);
-            CreateFloor(root, "LobbyVestibule", vestibule, new Vector2(4f, 3f));
+            CreateFloor(root, "LobbyVestibule", vestibule, new Vector2(4f, 3f), 2);
             BuildWallLine(root, "VestibuleTop",
                 new Vector2(vestibule.x - 2f, vestibule.y + 1.5f + 0.5f),
                 new Vector2(vestibule.x + 2f + 0.5f, vestibule.y + 1.5f + 0.5f), true, vestibule.x, 0);
@@ -96,14 +104,14 @@ namespace Kitbash.Map
             };
         }
 
-        private static void CreateFloor(Transform root, string name, Vector2 center, Vector2 size)
+        private static void CreateFloor(Transform root, string name, Vector2 center, Vector2 size, int variant = 0)
         {
             var go = new GameObject(name);
             go.transform.SetParent(root, false);
             go.transform.position = center;
 
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.FloorTile();
+            sr.sprite = PixelArt.FloorTile(variant);
             sr.drawMode = SpriteDrawMode.Tiled;
             sr.tileMode = SpriteTileMode.Continuous;
             sr.size = size;
@@ -155,7 +163,7 @@ namespace Kitbash.Map
             floor.transform.SetParent(root, false);
             floor.transform.position = room.Center;
             var fsr = floor.AddComponent<SpriteRenderer>();
-            fsr.sprite = PixelArt.FloorTile();
+            fsr.sprite = PixelArt.FloorTile(room.Id);
             fsr.drawMode = SpriteDrawMode.Tiled;
             fsr.tileMode = SpriteTileMode.Continuous;
             fsr.size = new Vector2(room.Width, room.Height);
@@ -185,6 +193,26 @@ namespace Kitbash.Map
                 new Vector2(c.x + halfW + 0.5f, c.y - halfH - 0.5f),
                 new Vector2(c.x + halfW + 0.5f, c.y + halfH + 0.5f),
                 false, c.y, root);
+
+            // 四角墙角块：给两面墙的交界一个明确收口（墙体本身已覆盖碰撞，这里只加视觉）
+            float cornerX = halfW + 0.5f;
+            float cornerY = halfH + 0.5f;
+            CreateCorner(root, "Corner_" + room.Id + "_NE", new Vector2(c.x + cornerX, c.y + cornerY));
+            CreateCorner(root, "Corner_" + room.Id + "_NW", new Vector2(c.x - cornerX, c.y + cornerY));
+            CreateCorner(root, "Corner_" + room.Id + "_SE", new Vector2(c.x + cornerX, c.y - cornerY));
+            CreateCorner(root, "Corner_" + room.Id + "_SW", new Vector2(c.x - cornerX, c.y - cornerY));
+        }
+
+        /// <summary>房间四角的墙角块（1×1），画在墙体之上做交界收口；碰撞由墙块本身负责。</summary>
+        private static void CreateCorner(Transform root, string name, Vector2 center)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(root, false);
+            go.transform.position = center;
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = PixelArt.CornerTile();
+            sr.sortingOrder = -49;
         }
 
         /// <summary>查某个方向上的门宽；没有邻居则返回 0（整面墙）。</summary>
@@ -262,7 +290,7 @@ namespace Kitbash.Map
             go.transform.position = center;
 
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.WallTile();
+            sr.sprite = PixelArt.WallTile(PixelArt.VariantIndex(name));
             sr.drawMode = SpriteDrawMode.Tiled;
             sr.tileMode = SpriteTileMode.Continuous;
             sr.size = size;
@@ -281,7 +309,7 @@ namespace Kitbash.Map
             floor.transform.SetParent(root, false);
             floor.transform.position = rect.center;
             var sr = floor.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.FloorTile();
+            sr.sprite = PixelArt.FloorTile(corridor.A * 2 + corridor.B);
             sr.drawMode = SpriteDrawMode.Tiled;
             sr.tileMode = SpriteTileMode.Continuous;
             sr.size = rect.size;

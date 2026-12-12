@@ -1,0 +1,112 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+build_tiles_from_dcss.py
+作用：把 DCSS（Dungeon Crawl Stone Soup，CC0）的 32x32 图块处理成本工程可用的地面/墙体/墙角贴图。
+
+为什么需要这个脚本：
+  DCSS 的地牢地砖本身偏暗（rect_gray 平均亮度仅 ~20/255，且集中在 13~53 区间），直接接入会让整张场景
+  比 v1.2 明显变暗，而 v1.2 已经按用户反馈做过"场景整体提亮"。
+  单纯线性放大又不行：地砖里有一条很亮的勾缝，等比放大会把勾缝拉到近白、对比过强。
+  所以这里用仿射映射 out = a*in + b（等价于图像工具里的"色阶"）：抬黑位、压高光，把地面/墙体的
+  典型亮度对齐 v1.2 的原位图（地板 #323846 ≈ 56、墙体 #4E5564 ≈ 85），既保留 DCSS 纹理，
+  又不让场景亮度回退。
+
+输入：Tools/dcss_source/ 下的原始 DCSS PNG（从 https://github.com/crawl/tiles 取用，CC0）
+输出：Assets/_Project/Resources/Art/Tiles/{floor_0..3,wall_0..3,corner}.png
+
+用法：
+  python build_tiles_from_dcss.py
+"""
+
+import os
+import sys
+
+try:
+    from PIL import Image
+except ImportError:
+    sys.exit("需要 Pillow：pip install Pillow")
+
+# 相对脚本自身定位，避免依赖当前工作目录
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "dcss_source")
+PROJ = os.path.abspath(os.path.join(HERE, ".."))
+OUT = os.path.join(PROJ, "Assets", "_Project", "Resources", "Art", "Tiles")
+
+# 每通道的仿射映射系数 (a, b)：out = a*in + b
+# 目标：地面典型亮度 ≈56（v1.2 地板 #323846），墙体 ≈82（v1.2 墙体 #4E5564 ≈85），
+# 并带一点蓝偏以延续工程原有的蓝灰基调。
+FLOOR_MAP = ((1.75, 23.0), (1.78, 25.0), (1.85, 30.0))
+WALL_MAP = ((0.95, 22.0), (0.97, 23.0), (1.00, 27.0))
+
+
+def mean_rgb(im):
+    data = im.convert("RGB").tobytes()
+    n = len(data) // 3
+    return (sum(data[0::3]) / n, sum(data[1::3]) / n, sum(data[2::3]) / n)
+
+
+def level_map(src_path, channel_map, out_path):
+    """按通道做仿射色阶映射，把素材的典型亮度对齐工程既有基调。"""
+    im = Image.open(src_path).convert("RGB")
+    before = mean_rgb(im)
+
+    data = bytearray(im.tobytes())
+    a = [channel_map[c][0] for c in range(3)]
+    b = [channel_map[c][1] for c in range(3)]
+    for i in range(0, len(data), 3):
+        for c in range(3):
+            data[i + c] = max(0, min(255, int(round(data[i + c] * a[c] + b[c]))))
+
+    out = Image.frombytes("RGB", im.size, bytes(data)).convert("RGBA")
+    out.save(out_path)
+    after = mean_rgb(out)
+    print(f"  {os.path.basename(out_path):12s} 平均 {tuple(round(v,1) for v in before)} "
+          f"-> {tuple(round(v,1) for v in after)}")
+
+
+def derive_corner(wall_path, out_path):
+    """
+    派生墙角块：DCSS 用整块墙贴图、没有墙角自动拼接图块，
+    所以这里以 wall_2 为底做 1px 外描边 + 朝房间内侧的倒角 + 内侧高光，让房间四角有明确收口。
+    """
+    im = Image.open(wall_path).convert("RGBA")
+    px = im.load()
+    w, h = im.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if x < 1 or y < 1 or x > w - 2 or y > h - 2:
+                r, g, b = int(r * 0.55), int(g * 0.55), int(b * 0.55)
+            elif x > w - 4 or y > h - 4:
+                r, g, b = int(r * 0.78), int(g * 0.78), int(b * 0.78)
+            elif x == 1 or y == 1:
+                r, g, b = min(255, int(r * 1.12)), min(255, int(g * 1.12)), min(255, int(b * 1.12))
+            px[x, y] = (r, g, b, a)
+    im.save(out_path)
+    print(f"  {os.path.basename(out_path):12s} 由 wall_2 派生（描边+倒角）")
+
+
+def main():
+    if not os.path.isdir(SRC):
+        sys.exit("找不到 DCSS 原始素材目录：" + SRC)
+    os.makedirs(OUT, exist_ok=True)
+
+    print("地面（典型亮度对齐 v1.2 地板 ≈56）：")
+    for i in range(4):
+        level_map(os.path.join(SRC, f"floor_{i}.png"), FLOOR_MAP,
+                  os.path.join(OUT, f"floor_{i}.png"))
+
+    print("墙体（典型亮度对齐 v1.2 墙体 ≈85）：")
+    for i in range(4):
+        level_map(os.path.join(SRC, f"wall_{i}.png"), WALL_MAP,
+                  os.path.join(OUT, f"wall_{i}.png"))
+
+    print("墙角：")
+    derive_corner(os.path.join(OUT, "wall_2.png"), os.path.join(OUT, "corner.png"))
+
+    print("完成 ->", OUT)
+
+
+if __name__ == "__main__":
+    main()

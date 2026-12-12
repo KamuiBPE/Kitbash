@@ -1,0 +1,54 @@
+# 第三方像素素材说明（Dungeon Crawl Stone Soup Tiles）
+
+## 来源
+
+- 素材集：Dungeon Crawl Stone Soup (DCSS) graphical tiles
+- 仓库：https://github.com/crawl/tiles （本工程取用 `releases/Nov-2015/` 快照）
+- 上游项目：https://github.com/crawl/crawl ｜ http://crawl.develz.org/
+
+## 许可
+
+**CC0 1.0 Universal（公共领域贡献）** —— https://creativecommons.org/publicdomain/zero/1.0/
+
+该仓库 README 说明：参与绘制这些图块的作者已签署放弃版权，将图块回馈至 CC Zero 类似"公有领域"，
+仓库目的即把这些图块打包供其他项目直接复用。作者名单见上游 `ARTISTS.md`。
+上游另有一份 `TILES_UNDER_UNKNOWN_LICENSE.md` 列出许可不明、不可复用的图块；**本工程选用的图块均不在该名单内**。
+
+CC0 不要求署名，此文件仅作出处记录与合规追溯用。
+
+## 本工程取用的图块
+
+| 工程内文件 | 上游路径 | 用途 |
+|---|---|---|
+| `Resources/Art/Tiles/floor_0..3.png` | `dgnn/floor/rect_gray0..3.png` | 房间/通道地面（4 变体） |
+| `Resources/Art/Tiles/wall_0..3.png` | `dgnn/wall/brick_gray0..3.png` | 房间/通道墙体（4 变体） |
+| `Resources/Art/Tiles/corner.png` | **派生自** `dgnn/wall/brick_gray2.png` | 房间四角墙角块 |
+| `Resources/Art/Enemies/enemy_0.png` | `mon/hobgoblin.png` | 小怪 0 · 近战 |
+| `Resources/Art/Enemies/enemy_1.png` | `mon/orc_knight.png` | 小怪 1 · 持盾 |
+| `Resources/Art/Enemies/enemy_2.png` | `mon/gnoll_sergeant.png` | 小怪 2 · 投弹 |
+| `Resources/Art/Enemies/enemy_3.png` | `mon/deep_elf_master_archer.png` | 小怪 3 · 弓箭 |
+
+## 对原素材的改动
+
+所有图块保持 32×32 原始像素尺寸，未做缩放、重绘或改形状。改动只有两类，均由 `Tools/build_tiles_from_dcss.py` 生成（可重复执行）：
+
+1. **色阶映射（地面/墙体）**
+   DCSS 地砖本身偏暗（`rect_gray` 平均亮度仅 ~20/255），直接接入会让整张场景比 v1.2 明显变暗，
+   而 v1.2 已按用户反馈做过"场景整体提亮"。单纯线性放大会把砖缝高光拉到近白、对比过强，
+   因此用仿射映射 `out = a*in + b` 抬黑位、压高光，把典型亮度对齐 v1.2 的原位图：
+   - 地面 → 平均亮度 ≈53–60（v1.2 地板 `#323846` ≈56）
+   - 墙体 → 平均亮度 ≈80–92（v1.2 墙体 `#4E5564` ≈85）
+   带一点蓝偏以延续工程原有的蓝灰基调。
+
+2. **墙角派生图 `corner.png`**
+   DCSS 采用整块墙贴图、没有墙角自动拼接图块，故以 `wall_2` 为底做 1px 外描边压暗 +
+   朝向房间内侧的倒角 + 内侧高光，用于房间四角。
+
+原始未处理的 DCSS 图块保留在 `Tools/dcss_source/`（仓库内，不在 Unity 资源目录），便于追溯与重新生成。
+导入设置（PPU 32、Point 过滤、无压缩、无 mipmap、FullRect）由 `Scripts/Editor/PixelArtImporter.cs` 统一施加。
+
+## 仍未使用外部素材的部分
+
+以下仍是 `Scripts/Core/PixelArt.cs` 程序化生成的占位美术，不在本次替换范围：
+
+主角、Boss、传送门、宝箱、篝火、商人/基座、宝石、锁、武器图标、挥砍/弹幕等特效。

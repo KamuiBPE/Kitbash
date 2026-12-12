@@ -1,12 +1,14 @@
 // PixelArt.cs
-// 作用：用代码生成占位像素美术（地板、墙、玩家四向贴图），保证 M1 阶段不依赖外部素材也能跑通像素完美渲染。
+// 作用：像素素材的统一出口。地面/墙体/四种小怪优先加载 Resources/Art 下的 CC0 真实素材（见 Art/DCSS_TILESET_LICENSE.md），
+//       其余（主角、Boss、宝石、锁、特效等）仍由代码生成占位图，保证缺素材时也能跑。
 // 技巧：Texture2D + Sprite.Create，固定 PPU 32、Point 过滤、FullRect 网格，与全局像素密度保持一致。
 using UnityEngine;
 
 namespace Kitbash
 {
     /// <summary>
-    /// 程序化像素贴图工厂：所有占位图都在这里生成，后续替换为真实素材时只需改这里。
+    /// 像素贴图工厂：先走 Resources/Art 真实素材，缺失时回退程序化生成。
+    /// 换美术只需替换 Resources/Art 下的 PNG，不用改调用点。
     /// </summary>
     public static class PixelArt
     {
@@ -16,6 +18,44 @@ namespace Kitbash
         // 生成图缓存：避免每帧创建新贴图导致宝石/锁图标被 GC 丢失
         private static readonly System.Collections.Generic.Dictionary<int, Sprite> GemCache = new System.Collections.Generic.Dictionary<int, Sprite>();
         private static readonly System.Collections.Generic.Dictionary<int, Sprite> LockCache = new System.Collections.Generic.Dictionary<int, Sprite>();
+
+        // 外部素材缓存：Resources/Art 下的 CC0 真实像素素材（出处见 Art/DCSS_TILESET_LICENSE.md）
+        private static readonly System.Collections.Generic.Dictionary<string, Sprite> ArtCache = new System.Collections.Generic.Dictionary<string, Sprite>();
+
+        /// <summary>地面/墙体的素材变体数量（对应 Resources/Art/Tiles/floor_0..3、wall_0..3）。</summary>
+        public const int TileVariants = 4;
+
+        /// <summary>把任意整数收敛到 0..TileVariants-1，用于稳定地为房间/墙段挑选变体。</summary>
+        public static int VariantIndex(int seed)
+        {
+            int v = seed % TileVariants;
+            return v < 0 ? v + TileVariants : v;
+        }
+
+        /// <summary>由名字派生一个稳定的变体序号（字符串哈希在 .NET 里不稳定，这里自己按字符累加）。</summary>
+        public static int VariantIndex(string seed)
+        {
+            if (string.IsNullOrEmpty(seed)) return 0;
+            int sum = 0;
+            for (int i = 0; i < seed.Length; i++) sum = unchecked(sum * 31 + seed[i]);
+            return VariantIndex(sum);
+        }
+
+        /// <summary>
+        /// 从 Resources 加载真实像素素材；找不到时返回 null，调用方回退到程序化占位图。
+        /// 结果（含 null）会被缓存，避免每帧重复查找。
+        /// </summary>
+        public static Sprite LoadArt(string resourcePath)
+        {
+            if (ArtCache.TryGetValue(resourcePath, out Sprite cached)) return cached;
+            Sprite sprite = Resources.Load<Sprite>(resourcePath);
+            if (sprite == null)
+            {
+                Debug.LogWarning("[PixelArt] 缺少素材 Resources/" + resourcePath + "，回退程序化占位图");
+            }
+            ArtCache[resourcePath] = sprite;
+            return sprite;
+        }
 
         /// <summary>用绘制委托生成一张 Sprite（pivot 为 0~1 的归一化坐标）。</summary>
         public static Sprite MakeSprite(int width, int height, System.Func<int, int, Color32> painter, Vector2 pivot)
@@ -39,9 +79,12 @@ namespace Kitbash
             return Sprite.Create(tex, new Rect(0, 0, width, height), pivot, PPU, 0, SpriteMeshType.FullRect);
         }
 
-        /// <summary>32×32 地板砖：深蓝灰底 + 1px 格线，方便观察相机滚动时是否出现像素抖动。</summary>
-        public static Sprite FloorTile()
+        /// <summary>32×32 地板砖：优先用 Resources/Art/Tiles/floor_N 真实素材，缺失时回退程序化格线地板。</summary>
+        public static Sprite FloorTile(int variant = 0)
         {
+            var art = LoadArt("Art/Tiles/floor_" + VariantIndex(variant));
+            if (art != null) return art;
+
             Color32 baseColor = new Color32(0x32, 0x38, 0x46, 0xFF);
             Color32 lineColor = new Color32(0x3E, 0x46, 0x56, 0xFF);
             Color32 speckColor = new Color32(0x38, 0x3F, 0x4E, 0xFF);
@@ -113,9 +156,12 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
-        /// <summary>32×32 墙体砖：深灰石墙 + 顶部高光，和地板区分开。</summary>
-        public static Sprite WallTile()
+        /// <summary>32×32 墙体砖：优先用 Resources/Art/Tiles/wall_N 真实素材，缺失时回退程序化石墙。</summary>
+        public static Sprite WallTile(int variant = 0)
         {
+            var art = LoadArt("Art/Tiles/wall_" + VariantIndex(variant));
+            if (art != null) return art;
+
             Color32 body = new Color32(0x4E, 0x55, 0x64, 0xFF);
             Color32 top = new Color32(0x60, 0x68, 0x78, 0xFF);
             Color32 mortar = new Color32(0x3A, 0x3F, 0x4C, 0xFF);
@@ -127,6 +173,19 @@ namespace Kitbash
                 if ((y < 16 && x == 16) || (y > 16 && x == 8)) return mortar;
                 return body;
             }, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <summary>
+        /// 32×32 墙角块：房间四角的结构柱，让两面墙的交界有明确收口。
+        /// 注意：DCSS 图块是整块墙贴图、没有墙角自动拼接图块，这里的 corner.png 是以 wall_2 派生（描边+倒角）而来。
+        /// </summary>
+        public static Sprite CornerTile()
+        {
+            var art = LoadArt("Art/Tiles/corner");
+            if (art != null) return art;
+
+            // 回退：用较重的一档墙砖顶替，至少保证角落有实体
+            return WallTile(2);
         }
 
         /// <summary>16×16 出口传送门：青色菱形，中间一点亮光。</summary>
@@ -383,9 +442,13 @@ namespace Kitbash
                 return clear;
             }, new Vector2(0.5f, 0.5f));
         }
-        /// <summary>32×32 小怪：0 近战、1 持盾、2 投弹、3 弓箭（占位美术）。</summary>
+        /// <summary>32×32 小怪：0 近战、1 持盾、2 投弹、3 弓箭。优先真实素材，缺失时回退程序化占位。</summary>
         public static Sprite EnemySprite(int kind)
         {
+            int index = kind < 0 ? 0 : (kind > 3 ? 3 : kind);
+            var art = LoadArt("Art/Enemies/enemy_" + index);
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 body;
             switch (kind)
