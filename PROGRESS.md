@@ -284,3 +284,17 @@ IMGUI 的 `OnGUI` 画出来的东西不在 UI 层级里，Pipeline / 编辑器�
 
 **v1.5 遗留**：地图逐格铺砖后单层 GameObject 数量上升（约 2000+），如需优化可换 Tilemap；
 主角仍为程序化占位图。
+
+## v1.6 — 主角替换（2026-12-12）
+
+- 主角从程序化方块人换成 **DCSS CC0 的 `mon/human.png`**（褐背心 + 蓝裤 + 金发），与小怪风格统一，
+  且配色和四种小怪（红/钢/蓝紫/绿）都不撞。
+- 4 帧踏步由 `Tools/build_tiles_from_dcss.py` 从单帧派生：上半身下沉 1px + 腿部左右错开 1px，
+  输出 `Resources/Art/Player/player_0..3.png`（0/2 站立、1/3 踏步）。
+  原始图墨迹顶到 y=0、底到 y=31，整张上下位移会裁掉头发或脚，所以没有采用整体浮动。
+- `PixelArt.PlayerFront(frame)` 改为先加载真实素材，缺失时回退原程序化方块人。
+- 许可与派生说明已更新到 `Assets/_Project/Art/DCSS_TILESET_LICENSE.md`。
+
+**v1.6 验证**：构建 errors=0；-autotest 24 张通过；Player.log 异常 0
+
+**仍未替换（程序化占位）**：Boss、传送门、宝箱、篝火/商人、宝石、锁、武器图标、特效。

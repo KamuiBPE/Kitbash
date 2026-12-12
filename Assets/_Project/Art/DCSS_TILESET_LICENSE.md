@@ -27,6 +27,7 @@ CC0 不要求署名，此文件仅作出处记录与合规追溯用。
 | `Resources/Art/Enemies/enemy_1.png` | `mon/orc_knight.png` | 小怪 1 · 持盾 |
 | `Resources/Art/Enemies/enemy_2.png` | `mon/gnoll_sergeant.png` | 小怪 2 · 投弹 |
 | `Resources/Art/Enemies/enemy_3.png` | `mon/deep_elf_master_archer.png` | 小怪 3 · 弓箭 |
+| `Resources/Art/Player/player_0..3.png` | **派生自** `mon/human.png` | 主角 4 帧踏步 |
 
 ## 对原素材的改动
 
@@ -44,6 +45,11 @@ CC0 不要求署名，此文件仅作出处记录与合规追溯用。
    DCSS 采用整块墙贴图、没有墙角自动拼接图块，故以 `wall_2` 为底做 1px 外描边压暗 +
    朝向房间内侧的倒角 + 内侧高光，用于房间四角。
 
+3. **主角 4 帧踏步 `player_0..3.png`（派生自 `mon/human.png`）**
+   DCSS 只提供单帧角色，游戏需要 4 帧行走。原图墨迹顶到 y=0、底到 y=31，整体上下浮动会裁掉头发或脚，
+   因此改用"上半身下沉 1px + 腿部左右错开 1px"合成 4 帧（0/2 站立，1/3 踏步，两者交替），
+   不做重绘。左右留白分别为 5px / 3px，±1px 不会出界。
+
 原始未处理的 DCSS 图块保留在 `Tools/dcss_source/`（仓库内，不在 Unity 资源目录），便于追溯与重新生成。
 导入设置（PPU 32、Point 过滤、无压缩、无 mipmap、FullRect）由 `Scripts/Editor/PixelArtImporter.cs` 统一施加。
 
@@ -51,4 +57,4 @@ CC0 不要求署名，此文件仅作出处记录与合规追溯用。
 
 以下仍是 `Scripts/Core/PixelArt.cs` 程序化生成的占位美术，不在本次替换范围：
 
-主角、Boss、传送门、宝箱、篝火、商人/基座、宝石、锁、武器图标、挥砍/弹幕等特效。
+Boss、传送门、宝箱、篝火、商人/基座、宝石、锁、武器图标、挥砍/弹幕等特效。

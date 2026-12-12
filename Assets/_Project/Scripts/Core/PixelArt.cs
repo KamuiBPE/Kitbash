@@ -516,10 +516,15 @@ namespace Kitbash
             }, new Vector2(0.5f, 0.5f));
         }
         /// <summary>
-        /// 32×32 正面角色（简化版）：只有正视屏幕一个视角，frame 0/2 站立，1/3 左右踏步。
+        /// 32×32 正面角色：优先用 Resources/Art/Player/player_0..3 真实素材（DCSS CC0 的 human 派生 4 帧踏步），
+        /// 缺失时回退程序化方块人。
         /// </summary>
         public static Sprite PlayerFront(int frame)
         {
+            int f = ((frame % 4) + 4) % 4;
+            var art = LoadArt("Art/Player/player_" + f);
+            if (art != null) return art;
+
             Color32 skin = new Color32(0xE8, 0xC3, 0x9E, 0xFF);
             Color32 hair = new Color32(0x5A, 0x3C, 0x28, 0xFF);
             Color32 tunic = new Color32(0x3B, 0x6E, 0xA5, 0xFF);

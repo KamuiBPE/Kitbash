@@ -33,6 +33,9 @@ SRC = os.path.join(HERE, "dcss_source")
 PROJ = os.path.abspath(os.path.join(HERE, ".."))
 OUT = os.path.join(PROJ, "Assets", "_Project", "Resources", "Art", "Tiles")
 
+# 主角 4 帧输出目录
+PLAYER_OUT = os.path.join(PROJ, "Assets", "_Project", "Resources", "Art", "Player")
+
 # 每通道的仿射映射系数 (a, b)：out = a*in + b
 # 目标：地面典型亮度 ≈56（v1.2 地板 #323846），墙体 ≈82（v1.2 墙体 #4E5564 ≈85），
 # 并带一点蓝偏以延续工程原有的蓝灰基调。
@@ -105,7 +108,43 @@ def main():
     print("墙角：")
     derive_corner(os.path.join(OUT, "wall_2.png"), os.path.join(OUT, "corner.png"))
 
+    print("主角 4 帧踏步：")
+    build_player_frames(os.path.join(SRC, "player.png"), PLAYER_OUT)
+
     print("完成 ->", OUT)
+
+
+def build_player_frames(src_path, out_dir):
+    """
+    从单张 32x32 主角贴图生成 4 帧踏步。
+
+    为什么不用整体上下浮动：这张图的墨迹顶到 y=0、底到 y=31，上下位移会裁掉头发或脚。
+    改用像素游戏常见的便宜做法——只把下半身（腿）左右错开 1px：
+      帧0 = 原图，帧1 = 腿右移 1px，帧2 = 原图，帧3 = 腿左移 1px
+    左右留白分别是 5px / 3px，±1px 不会出界。
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    base = Image.open(src_path).convert("RGBA")
+    if base.size != (32, 32):
+        raise ValueError(f"主角贴图必须是 32x32，实际 {base.size}")
+
+    leg_y = 19                      # 腰部以下算腿
+    upper = base.crop((0, 0, 32, leg_y))
+    legs_src = base.crop((0, leg_y, 32, 32))
+
+    frames = []
+    # (上半身下沉量, 腿部左右偏移)：起伏 + 迈步，两者合起来才看得出在走
+    steps = ((0, 0), (1, 1), (0, 0), (1, -1))
+    for dy, dx in steps:
+        frame = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        # 上半身整体下移 dy，与腿重叠而不是留缝；头顶本来就在 y=0，下移不会裁掉任何像素
+        frame.paste(upper, (0, dy))
+        frame.paste(legs_src, (dx, leg_y))
+        frames.append(frame)
+
+    for i, f in enumerate(frames):
+        f.save(os.path.join(out_dir, f"player_{i}.png"))
+    print(f"  已输出 player_0..3.png -> {out_dir}")
 
 
 if __name__ == "__main__":
