@@ -336,30 +336,92 @@ namespace Kitbash
 
         private static Sprite _crescent;
 
-        /// <summary>32×32 月牙剑气（骑士剑蓄力重击的飞行道具，反馈 #7）。外圆 - 偏移内圆 = 月牙。</summary>
+        /// <summary>
+        /// 64×64 月牙剑气（骑士剑蓄力重击的飞行道具）。
+        /// 第五轮反馈 #1：整体放大到原来的两倍、改成实色（全不透明），并且凸面朝 +X，
+        /// 旋转对齐飞行方向后就是「半圆凸出的一面对着鼠标指针」。做法仍是外圆减内圆，但内圆往左偏，掏掉左边。
+        /// </summary>
         public static Sprite CrescentSprite()
         {
             if (_crescent != null) return _crescent;
 
-            Color32 core = new Color32(0xC8, 0xE6, 0xFF, 0xF0);
-            Color32 edge = new Color32(0x78, 0xB4, 0xFF, 0xA8);
+            Color32 rim = new Color32(0x7E, 0xBC, 0xFF, 0xFF);
+            Color32 body = new Color32(0xB6, 0xDC, 0xFF, 0xFF);
+            Color32 core = new Color32(0xF4, 0xFB, 0xFF, 0xFF);
             Color32 clear = new Color32(0, 0, 0, 0);
 
-            _crescent = MakeSprite(32, 32, (x, y) =>
+            _crescent = MakeSprite(64, 64, (x, y) =>
             {
-                float cx = x - 15.5f;
-                float cy = y - 15.5f;
+                float cx = x - 31.5f;
+                float cy = y - 31.5f;
                 float dOuter = Mathf.Sqrt(cx * cx + cy * cy);
-                // 内圆向右偏移，掏掉右侧，形成开口朝右的月牙
-                float ix = cx - 8f;
+                // 内圆整体左移 → 外圆减内圆后凸面朝 +X（= 飞行方向）
+                float ix = cx + 10f;
                 float dInner = Mathf.Sqrt(ix * ix + cy * cy);
 
-                if (dOuter > 15f) return clear;
-                if (dInner < 9f) return clear;
-                return dInner < 12f ? core : edge;
+                if (dOuter > 30f) return clear;
+                if (dInner < 25f) return clear;
+
+                float edge = 30f - dOuter;   // 到外缘的距离（像素）
+                if (edge > 6f) return body;
+                if (edge > 2f) return rim;
+                return core;
             }, new Vector2(0.5f, 0.5f));
 
             return _crescent;
+        }
+
+        private static Sprite _goldCross;
+
+        /// <summary>
+        /// 64×64 金色十字（圣剑下落的落点特效）。两条光刃从中心向外收窄、四端收成尖。
+        /// 世界尺寸由 CombatVisuals 按「伤害圆直径」缩放，中心点对齐剑尖落点。
+        /// </summary>
+        public static Sprite GoldCrossSprite()
+        {
+            if (_goldCross != null) return _goldCross;
+
+            Color32 edge = new Color32(0xC8, 0x96, 0x2A, 0xFF);
+            Color32 body = new Color32(0xFF, 0xD2, 0x4A, 0xFF);
+            Color32 core = new Color32(0xFF, 0xFF, 0xE6, 0xFF);
+            Color32 clear = new Color32(0, 0, 0, 0);
+
+            _goldCross = MakeSprite(64, 64, (x, y) =>
+            {
+                int adx = Mathf.Abs(x - 31);
+                int ady = Mathf.Abs(y - 31);
+                // 中心 25 像素等宽（8px 宽的光刃），最后 6 像素收成尖
+                int halfV = ady <= 25 ? 4 : Mathf.Max(1, 4 - (ady - 25));
+                int halfH = adx <= 25 ? 4 : Mathf.Max(1, 4 - (adx - 25));
+
+                bool inVertical = adx <= halfV;
+                bool inHorizontal = ady <= halfH;
+                if (!inVertical && !inHorizontal) return clear;
+
+                bool onEdge = (inVertical && adx >= halfV) || (inHorizontal && ady >= halfH);
+                if (adx <= 2 && ady <= 2) return core;
+                return onEdge ? edge : body;
+            }, new Vector2(0.5f, 0.5f));
+
+            return _goldCross;
+        }
+
+        private static readonly System.Collections.Generic.Dictionary<int, Sprite> CrackCache =
+            new System.Collections.Generic.Dictionary<int, Sprite>();
+
+        /// <summary>
+        /// 64×64 地面裂痕。第五轮反馈 #3：换成 OpenGameArt CC0 素材（Art/FX/crack_0..1，
+        /// 出处与改动见 Art/DCSS_TILESET_LICENSE.md）；素材缺失时退化成白条，保证不崩。
+        /// </summary>
+        public static Sprite CrackSprite(int variant)
+        {
+            int v = ((variant % 2) + 2) % 2;
+            if (CrackCache.TryGetValue(v, out Sprite cached)) return cached;
+
+            var art = LoadArt("Art/FX/crack_" + v);
+            if (art == null) art = LineSprite();
+            CrackCache[v] = art;
+            return art;
         }
 
         /// <summary>16×32 圣剑图标（技能二坠落用）。</summary>

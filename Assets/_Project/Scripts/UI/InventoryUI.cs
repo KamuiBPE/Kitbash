@@ -37,9 +37,9 @@ namespace Kitbash.UI
         private const float SlotSize = 34f;
         private const float SocketSize = 12f;
         private const float PartsX = 10f, PartsY = 58f;
-        private const float GemsX = 520f;
+        private const float GemsX = 517f;   // 640 - 10 - 113：与左侧部件包严格镜像
         private const float EquipX = 303f, EquipY = 58f, EquipStep = 44f;
-        private const float SocketLeftX = 269f, SocketRightX = 341f;
+        private const float SocketLeftX = 287f, SocketRightX = 341f;   // 距装备格 4px，左右对称
 
         // ---- uGUI 视图 ----
         private class CellView
@@ -164,7 +164,7 @@ namespace Kitbash.UI
                 for (int s = 0; s < 4; s++)
                 {
                     float sx = s < 2 ? SocketLeftX : SocketRightX;
-                    float sy = s % 2 == 0 ? y + 2f : y + 18f;
+                    float sy = s % 2 == 0 ? y + 3f : y + 19f;   // 两排 12px 槽在 34px 装备格里上下居中
                     int si = i * 4 + s;
                     _socketCells[si] = MakeCell(rt, "Socket" + si, sx, sy, SocketSize, true);
                     int slotIdx = i, socketIdx = s;

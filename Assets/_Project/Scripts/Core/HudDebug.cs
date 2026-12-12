@@ -49,6 +49,12 @@ namespace Kitbash
         public void SetBoss(Health boss) => _bossHealth = boss;
         public void SetDying(bool dying) => _dying = dying;
 
+        /// <summary>测试用：右上角层数文本（-autotest 校验死亡后显示「初始房」）。</summary>
+        public string LayerLabelText => _infoLabel != null ? _infoLabel.text : string.Empty;
+
+        /// <summary>测试用：右上角金币文本。</summary>
+        public string GoldLabelText => _goldLabel != null ? _goldLabel.text : string.Empty;
+
         public void SetWeapon(WeaponRuntime weapon, WeaponType type)
         {
             if (weapon == null) return;
@@ -222,7 +228,8 @@ namespace Kitbash
                 _weaponLabel.text = _weaponInfo;
             }
 
-            _infoLabel.text = _info;
+            // 反馈 #4：初始房（含复活后）右上角不再残留「第 N 层」
+            _infoLabel.text = _inLobby ? "初始房" : _info;
             _goldLabel.text = "金币 " + _gold;
             _lobbyLabel.gameObject.SetActive(_inLobby);
             _promptLabel.text = _prompt;

@@ -293,6 +293,55 @@ namespace Kitbash
                 yield return new WaitForSecondsRealtime(0.3f);
             }
 
+            // 24) 第五轮反馈 #4：死亡后金币归零、层数回初始房
+            _boot.AddGold(123);
+            _boot.DebugKillPlayer();
+            yield return new WaitForSecondsRealtime(2.2f);
+            Shot("24_death_lobby");
+            Debug.Log(string.Format("[AutoTest] death gold={0} layerLabel='{1}' goldLabel='{2}'",
+                _boot.Gold,
+                _boot.Hud != null ? _boot.Hud.LayerLabelText : "?",
+                _boot.Hud != null ? _boot.Hud.GoldLabelText : "?"));
+            yield return null;
+
+            var combat = _player.GetComponent<PlayerCombat>();
+            if (combat != null)
+            {
+                // 25) 第五轮反馈 #1：月牙剑气（实色 / 凸面朝鼠标 / 两倍大 / 射程两倍）
+                _boot.SelectWeapon(WeaponType.KnightSword);
+                combat.SetTestAim((Vector2)_player.transform.position + Vector2.right * 4f);
+                combat.TestChargedHeavy(1f);
+                yield return new WaitForSecondsRealtime(0.18f);
+                Shot("25_crescent_wave");
+                yield return null;
+
+                // 26) 第五轮反馈 #2：圣剑下落（拼剑 / 剑尖落点 / 金色十字）
+                yield return new WaitForSecondsRealtime(0.8f);
+                combat.TestSkillE();
+                yield return new WaitForSecondsRealtime(0.22f);
+                Shot("26_holy_sword_fall");
+                yield return new WaitForSecondsRealtime(0.12f);
+                Shot("27_holy_sword_cross");
+                yield return null;
+
+                // 27) 第五轮反馈 #3：巨斧的地面裂痕（点按重击 / 蓄力砸地 / E 技能三种都要）
+                yield return new WaitForSecondsRealtime(0.6f);
+                _boot.SelectWeapon(WeaponType.Axe);
+                yield return new WaitForSecondsRealtime(0.2f);
+                combat.TestHeavyTap();
+                yield return new WaitForSecondsRealtime(0.45f);
+                Shot("28_axe_tap_crack");
+                yield return new WaitForSecondsRealtime(0.9f);
+                combat.TestChargedHeavy(0f);
+                yield return new WaitForSecondsRealtime(0.25f);
+                Shot("29_axe_slam_crack");
+                yield return new WaitForSecondsRealtime(0.9f);
+                combat.TestSkillE();
+                yield return new WaitForSecondsRealtime(0.3f);
+                Shot("30_axe_skill_e_crack");
+                yield return null;
+            }
+
             Debug.Log("[AutoTest] done, screenshots saved");
             yield return new WaitForSeconds(0.4f);
             Application.Quit();

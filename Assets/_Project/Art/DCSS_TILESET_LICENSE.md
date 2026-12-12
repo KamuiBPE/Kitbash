@@ -58,6 +58,20 @@ CC0 不要求署名，此文件仅作出处记录与合规追溯用。
 原始未处理的 DCSS 图块保留在 `Tools/dcss_source/`（仓库内，不在 Unity 资源目录），便于追溯与重新生成。
 导入设置（PPU 32、Point 过滤、无压缩、无 mipmap、FullRect）由 `Scripts/Editor/PixelArtImporter.cs` 统一施加。
 
+## 额外素材：地面裂痕（OpenGameArt，CC0）
+
+| 工程内文件 | 上游 | 用途 |
+|---|---|---|
+| `Resources/Art/FX/crack_0.png` | OpenGameArt《64x Textures an Overlays》的 `crackover.png`，作者 **FacadeGaikan** | 巨斧重击 / E 技能的落地裂痕（原图方向） |
+| `Resources/Art/FX/crack_1.png` | 同上（水平镜像） | 裂痕变体，避免同一处叠图重复感太强 |
+
+- 来源页：https://lpc.opengameart.org/node/31077 （Liberated Pixel Cup / OpenGameArt）
+- 许可：**CC0 1.0**（页面标注 CC0，作者同意后续版本沿用）
+- 改动：原图 64×64 是「黑线 + 256 级 alpha」的软边叠加图，直接用在硬边像素风里会发糊。
+  处理为：alpha ≥ 96 的像素压成实色 `#0A0B0F`（alpha 240），并在裂缝右下侧补 1px 高光边 `#4A505F`，
+  得到硬边像素裂痕。尺寸仍是 64×64（PPU 32 → 2 世界单位），运行时由 `CombatVisuals.Crack` 沿攻击方向叠 5 块、随机旋转缩放。
+- `crack_1.png` 为 `crack_0.png` 的水平镜像，不涉及额外上游文件。
+
 ## 仍未使用外部素材的部分
 
 以下仍是 `Scripts/Core/PixelArt.cs` 程序化生成的占位美术，不在本次替换范围：

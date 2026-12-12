@@ -218,6 +218,12 @@ namespace Kitbash.Combat
             HitSector(dir, p.HeavyRadius, p.HeavyArc, 1.5f, true);
             CombatVisuals.Slash(transform.position, dir, p.HeavyArc, p.HeavyRadius, new Color(1f, 0.9f, 0.5f, 0.9f));
 
+            // 第五轮反馈 #3：巨斧的「重击」也要留地面裂痕（点按重击比蓄力砸地短一些）
+            if (CurrentWeaponType() == WeaponType.Axe)
+            {
+                CombatVisuals.Crack(transform.position, dir, 4.5f, new Color(1f, 0.95f, 0.88f, 1f));
+            }
+
             // 后摇：这段时间内不能再出普攻/重击
             yield return new WaitForSeconds(HeavyRecovery);
             _busy = false;
@@ -264,12 +270,12 @@ namespace Kitbash.Combat
             if (View != null) View.PlaySwing(180f, 0.25f);
             HitLine(transform.position, dir, 3.2f, 1.8f, 2.0f, true);
             HitLine(transform.position, dir, 7f, 1.2f, 2.0f, true);
-            CombatVisuals.Crack(transform.position, dir, 7f, new Color(1f, 0.6f, 0.3f, 1f));
+            CombatVisuals.Crack(transform.position, dir, 7f, new Color(1f, 0.95f, 0.88f, 1f));
 
             if (Time.time < _extraCrackUntil)
             {
                 HitLine(transform.position, dir, 7f, 1.2f, 2.0f, true);
-                CombatVisuals.Crack(transform.position, dir, 7f, new Color(1f, 0.6f, 0.3f, 1f));
+                CombatVisuals.Crack(transform.position, dir, 7f, new Color(1f, 0.95f, 0.88f, 1f));
             }
         }
 
@@ -306,8 +312,13 @@ namespace Kitbash.Combat
                 {
                     Tech -= cost;
                     Vector2 target = MouseWorld();
-                    HitCircle(target, 1.6f, 3.0f, true);
-                    CombatVisuals.HolySword(target, new Color(0.7f, 0.85f, 1f, 1f));
+                    // 反馈 #2：剑尖落点 = 鼠标点，伤害与金色十字都在落地那一刻结算
+                    var self = this;
+                    CombatVisuals.HolySword(target, Color.white, () =>
+                    {
+                        if (self == null) return;
+                        self.HitCircle(target, CombatVisuals.HolySwordDamageRadius, 3.0f, true);
+                    });
                     break;
                 }
                 case WeaponType.Spear:
@@ -327,12 +338,12 @@ namespace Kitbash.Combat
                     {
                         Vector2 crackDir = Quaternion.Euler(0f, 0f, i * 15f) * dir;
                         HitLine(transform.position, crackDir, 7f, 1.1f, 1.5f, true);
-                        CombatVisuals.Crack(transform.position, crackDir, 7f, new Color(1f, 0.55f, 0.25f, 1f));
+                        CombatVisuals.Crack(transform.position, crackDir, 7f, new Color(1f, 0.93f, 0.85f, 1f));
 
                         if (Time.time < _extraCrackUntil)
                         {
                             HitLine(transform.position, crackDir, 7f, 1.1f, 1.5f, true);
-                            CombatVisuals.Crack(transform.position, crackDir, 7f, new Color(1f, 0.55f, 0.25f, 1f));
+                            CombatVisuals.Crack(transform.position, crackDir, 7f, new Color(1f, 0.93f, 0.85f, 1f));
                         }
                     }
                     break;
@@ -481,8 +492,8 @@ namespace Kitbash.Combat
         /// <summary>击退距离：反馈 #9 给的「6 个像素格」= 6 / 32 = 0.1875 世界单位。觉得太轻改这里。</summary>
         private const float KnockbackDistance = 6f / 32f;
 
-        /// <summary>月牙剑气射程（像素）。反馈 #7 指定 160 像素，先按这个试。</summary>
-        public const float CrescentRangePixels = 160f;
+        /// <summary>月牙剑气射程（像素）。反馈 #7 指定 160 像素，第五轮反馈 #1 改成两倍 = 320。</summary>
+        public const float CrescentRangePixels = 320f;
 
         /// <summary>供飞行道具调用：对单个目标按倍率结算一次命中。</summary>
         public void HitTargetDirect(CombatTarget target, float mult, bool heavy = true)
@@ -572,6 +583,9 @@ namespace Kitbash.Combat
         }
         public void TestSkillQ() => CastQ();
         public void TestSkillE() => CastE();
+
+        /// <summary>测试接口：直接放一次蓄力重击（ratio=1 为蓄满），给 -autotest 截月牙剑气。</summary>
+        public void TestChargedHeavy(float ratio) => ChargedHeavy(Mathf.Clamp01(ratio));
     }
 }
 

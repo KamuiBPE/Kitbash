@@ -73,33 +73,63 @@ namespace Kitbash.Combat
             runner.Init(fillSr, duration);
         }
 
-        /// <summary>地面裂痕：细长条，3 秒后消失。</summary>
+        /// <summary>
+        /// 地面裂痕（第五轮反馈 #3）：用 CC0 裂痕贴图（Art/FX/crack_0..1）沿攻击方向叠 5 块，
+        /// 每块随机旋转/缩放/横向偏移，做出「巨斧砸地、地面被劈开一条裂缝」的效果；停 2.4 秒后淡出。
+        /// </summary>
         public static void Crack(Vector2 origin, Vector2 direction, float length, Color color)
         {
-            var go = new GameObject("Crack");
-            go.transform.position = origin + direction.normalized * (length * 0.5f);
-            go.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
-            go.transform.localScale = new Vector3(length, 0.5f, 1f);
+            Vector2 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector2.right;
+            Vector2 side = new Vector2(-dir.y, dir.x);
+            float baseAngle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
 
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.LineSprite();
-            sr.color = color;
-            sr.sortingOrder = -20;
+            var root = new GameObject("Crack");
+            root.transform.position = origin;
 
-            Object.Destroy(go, 3f);
+            // 沿攻击方向每隔约 0.78 单位叠一块：裂痕会连成一道，而不是一大团黑
+            int count = Mathf.Clamp(Mathf.RoundToInt(length / 0.78f), 3, 12);
+            var renderers = new SpriteRenderer[count];
+            for (int i = 0; i < count; i++)
+            {
+                float t = Mathf.Lerp(0.08f, 0.97f, i / (count - 1f));
+                Vector2 p = origin + dir * (length * t) + side * Random.Range(-0.16f, 0.16f);
+
+                var seg = new GameObject("Seg" + i);
+                seg.transform.SetParent(root.transform, false);
+                seg.transform.position = p;
+                seg.transform.rotation = Quaternion.Euler(0f, 0f, baseAngle + Random.Range(-28f, 28f));
+                // 贴图 64px = 2 单位，这里缩到 1.1~1.6 单位一块
+                float size = Random.Range(0.55f, 0.80f);
+                seg.transform.localScale = new Vector3(size, size, 1f);
+
+                var sr = seg.AddComponent<SpriteRenderer>();
+                sr.sprite = PixelArt.CrackSprite(i & 1);
+                sr.color = color;
+                sr.sortingOrder = -21 + (i & 1);
+                renderers[i] = sr;
+            }
+
+            var fade = root.AddComponent<CrackFadeRunner>();
+            fade.Init(renderers, 2.4f, 0.5f);
         }
 
-        /// <summary>圣剑坠落：落点处一个下落的剑影。反馈 #6：整体放大 5 倍，让小地图/战斗里都看得清。</summary>
-        public static void HolySword(Vector2 position, Color color)
+        /// <summary>圣剑下落攻击的伤害半径（世界单位）。金色十字的边长 = 2 × 该值。</summary>
+        public const float HolySwordDamageRadius = 1.6f;
+
+        /// <summary>金色十字的边长（世界单位）：等于伤害圆的直径，中心点 = 剑尖落点。</summary>
+        public const float HolySwordCrossSize = HolySwordDamageRadius * 2f;
+
+        /// <summary>
+        /// 圣剑下落攻击（第五轮反馈 #2）：不再用程序化剑影，改成把作者自绘的 34×34 骑士剑「首/中/后/末」
+        /// 拼成一把完整的剑、整把倒转（剑尖朝下）、放大到贴图原大小的两倍，从上方落到鼠标指针所指的位置。
+        /// 剑尖落点 = 鼠标点 = 伤害圆心；落地瞬间在落点画一个金色十字（中心 = 剑尖落点，边长 = 伤害圆直径）。
+        /// </summary>
+        public static void HolySword(Vector2 position, Color color, System.Action onImpact)
         {
             var go = new GameObject("HolySword");
-            go.transform.position = position + new Vector2(0f, 3f);
-            go.transform.localScale = Vector3.one * 5f;
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.SwordSprite();
-            sr.color = color;
-            sr.sortingOrder = 25;
-            GoDown(go.transform, 0.18f);
+            go.transform.position = position;
+            var strike = go.AddComponent<HolySwordStrike>();
+            strike.Init(position, color, onImpact);
         }
 
         /// <summary>环形提示（技能开启）。</summary>
@@ -112,6 +142,188 @@ namespace Kitbash.Combat
             sr.color = color;
             sr.sortingOrder = 20;
             FadeAndDestroy(go, sr, 0.35f);
+        }
+
+        /// <summary>圣剑下落：拼剑 → 下落 → 落地（结算伤害 + 金十字）→ 插在地上淡出。</summary>
+        private class HolySwordStrike : MonoBehaviour
+        {
+            /// <summary>自绘素材是 34×34 像素。</summary>
+            private const float PartSizePx = 34f;
+
+            /// <summary>放大到贴图原大小的两倍。</summary>
+            private const float DisplayScale = 2f;
+
+            /// <summary>拼图里剑尖离底边 8 像素（素材留白），扣掉它落点才正好在剑尖上。</summary>
+            private const float TipInset = 8f / PixelArt.PPU * DisplayScale;
+
+            /// <summary>从落点上方多高开始落（世界单位）。剑全长 8.5，留点余量让它从画外进来。</summary>
+            private const float FallStart = 9f;
+            private const float FallDuration = 0.24f;
+            private const float PlantedHold = 0.32f;
+            private const float FadeDuration = 0.24f;
+
+            /// <summary>金十字缩放：把 64px（2 单位）的贴图拉到「伤害圆直径」那么大。</summary>
+            private const float CrossScale = HolySwordCrossSize / (64f / PixelArt.PPU);
+
+            private Transform _holder;
+            private SpriteRenderer[] _parts;
+            private Vector2 _target;
+            private Color _color;
+            private System.Action _onImpact;
+            private SpriteRenderer _cross;
+            private float _elapsed;
+            private bool _landed;
+
+            public void Init(Vector2 target, Color color, System.Action onImpact)
+            {
+                _target = target;
+                _color = color;
+                _onImpact = onImpact;
+                BuildSword();
+            }
+
+            private void BuildSword()
+            {
+                var holder = new GameObject("Sword").transform;
+                holder.SetParent(transform, false);
+                holder.localScale = Vector3.one * DisplayScale;
+                holder.localPosition = new Vector3(0f, FallStart, 0f);
+
+                // 素材顺序：首(剑尖) / 中 / 后 / 末(柄尾)。整把倒转后剑尖朝下，
+                // 所以从下往上摆「首 → 中 → 后 → 末」，每片再 flipY 竖翻。
+                string[] keys = { "head", "mid", "rear", "tip" };
+                float step = PartSizePx / PixelArt.PPU;
+                var list = new System.Collections.Generic.List<SpriteRenderer>();
+
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    var sprite = PixelArt.LoadArt("Art/Weapons/sword_" + keys[i] + "_34");
+                    if (sprite == null) continue;
+
+                    var go = new GameObject("Part_" + keys[i]);
+                    go.transform.SetParent(holder, false);
+                    go.transform.localPosition = new Vector3(0f, step * (i + 0.5f), 0f);
+
+                    var sr = go.AddComponent<SpriteRenderer>();
+                    sr.sprite = sprite;
+                    sr.flipY = true;
+                    sr.color = _color;
+                    sr.sortingOrder = 25;
+                    list.Add(sr);
+                }
+
+                if (list.Count == 0)
+                {
+                    // 素材缺失兜底：至少有个剑影，不影响判定
+                    var go = new GameObject("FallbackSword");
+                    go.transform.SetParent(holder, false);
+                    go.transform.localPosition = new Vector3(0f, 1f, 0f);
+                    var sr = go.AddComponent<SpriteRenderer>();
+                    sr.sprite = PixelArt.SwordSprite();
+                    sr.color = _color;
+                    sr.sortingOrder = 25;
+                    list.Add(sr);
+                }
+
+                _holder = holder;
+                _parts = list.ToArray();
+            }
+
+            private void Update()
+            {
+                if (!_landed)
+                {
+                    _elapsed += Time.deltaTime;
+                    float t = Mathf.Clamp01(_elapsed / FallDuration);
+                    // 越落越快，像自由落体
+                    _holder.localPosition = new Vector3(0f, Mathf.Lerp(FallStart, -TipInset, t * t), 0f);
+                    if (t < 1f) return;
+                    Land();
+                    return;
+                }
+
+                _elapsed += Time.deltaTime;
+
+                if (_cross != null)
+                {
+                    float pop = Mathf.Clamp01(_elapsed / 0.09f);
+                    float scale = Mathf.Lerp(0.55f, 1f, pop) * CrossScale;
+                    _cross.transform.localScale = Vector3.one * scale;
+                    float alpha = 1f - Mathf.Clamp01((_elapsed - 0.16f) / 0.34f);
+                    _cross.color = new Color(1f, 1f, 1f, alpha);
+                    if (alpha <= 0f)
+                    {
+                        Destroy(_cross.gameObject);
+                        _cross = null;
+                    }
+                }
+
+                if (_elapsed < PlantedHold) return;
+                float k = Mathf.Clamp01((_elapsed - PlantedHold) / FadeDuration);
+                for (int i = 0; i < _parts.Length; i++)
+                {
+                    var c = _parts[i].color;
+                    c.a = 1f - k;
+                    _parts[i].color = c;
+                }
+                if (k >= 1f) Destroy(gameObject);
+            }
+
+            private void Land()
+            {
+                _landed = true;
+                _elapsed = 0f;
+                _holder.localPosition = new Vector3(0f, -TipInset, 0f);
+
+                var go = new GameObject("GoldCross");
+                go.transform.SetParent(transform, false);
+                go.transform.position = _target;
+                go.transform.localScale = Vector3.one * (CrossScale * 0.55f);
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = PixelArt.GoldCrossSprite();
+                sr.color = Color.white;
+                sr.sortingOrder = 26;
+                _cross = sr;
+
+                // 自检：拼图里剑尖在底边上方 8px（素材留白），加完 TipInset 后应正好落在 _target 上
+                Vector3 tip = _holder.TransformPoint(new Vector3(0f, 8f / PixelArt.PPU, 0f));
+                Debug.Log(string.Format("[HolySword] target=({0:F2},{1:F2}) tip=({2:F2},{3:F2})",
+                    _target.x, _target.y, tip.x, tip.y));
+
+                if (_onImpact != null) _onImpact();
+            }
+        }
+
+        /// <summary>裂痕：先停 hold 秒，再用 fade 秒淡出。</summary>
+        private class CrackFadeRunner : MonoBehaviour
+        {
+            private SpriteRenderer[] _parts;
+            private float _hold;
+            private float _fade;
+            private float _elapsed;
+
+            public void Init(SpriteRenderer[] parts, float hold, float fade)
+            {
+                _parts = parts;
+                _hold = hold;
+                _fade = Mathf.Max(0.01f, fade);
+            }
+
+            private void Update()
+            {
+                _elapsed += Time.deltaTime;
+                if (_elapsed <= _hold) return;
+                float k = Mathf.Clamp01((_elapsed - _hold) / _fade);
+                for (int i = 0; i < _parts.Length; i++)
+                {
+                    if (_parts[i] == null) continue;
+                    var c = _parts[i].color;
+                    c.a = 1f - k;
+                    _parts[i].color = c;
+                }
+                if (k >= 1f) Destroy(gameObject);
+            }
         }
 
         private static void FadeAndDestroy(GameObject go, SpriteRenderer sr, float duration)

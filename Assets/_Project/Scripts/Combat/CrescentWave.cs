@@ -14,15 +14,14 @@ namespace Kitbash.Combat
         /// <summary>飞行速度（世界单位/秒）。</summary>
         public const float Speed = 16f;
 
-        /// <summary>命中半径（世界单位）。月牙贴图 32×32 = 1 单位，取 0.9 略微宽松。</summary>
-        private const float HitRadius = 0.9f;
+        /// <summary>命中半径（世界单位）。第五轮反馈 #1：贴图放大到 64×64 = 2 单位，判定同步放宽。</summary>
+        private const float HitRadius = 1.5f;
 
         private Vector2 _dir;
         private float _range;
         private float _travelled;
         private float _mult;
         private PlayerCombat _owner;
-        private SpriteRenderer _sr;
         private readonly HashSet<CombatTarget> _hit = new HashSet<CombatTarget>();
 
         /// <summary>发射一道剑气。range 用世界单位（调用方把像素换算好）。</summary>
@@ -34,16 +33,16 @@ namespace Kitbash.Combat
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = PixelArt.CrescentSprite();
             sr.sortingOrder = 22;
-            sr.color = new Color(0.8f, 0.92f, 1f, 1f);
+            // 反馈 #1：实色，不做半透明（贴图本身也已改成全不透明）
+            sr.color = Color.white;
 
             var wave = go.AddComponent<CrescentWave>();
             wave._dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector2.right;
             wave._range = Mathf.Max(0.5f, range);
             wave._mult = mult;
             wave._owner = owner;
-            wave._sr = sr;
 
-            // 月牙开口朝右，转到飞行方向
+            // 贴图凸面朝 +X，转到飞行方向 → 凸面对准鼠标指针（反馈 #1）
             float angle = Mathf.Atan2(wave._dir.y, wave._dir.x) * Mathf.Rad2Deg;
             go.transform.rotation = Quaternion.Euler(0f, 0f, angle);
             return wave;
@@ -64,11 +63,7 @@ namespace Kitbash.Combat
 
             HitAlongPath();
 
-            // 越远越淡，飞行结束自然消失
-            Color c = _sr.color;
-            c.a = Mathf.Clamp01(1f - _travelled / _range);
-            _sr.color = c;
-
+            // 反馈 #1：不在半路淡出、碰到怪也不消失，一直飞到终点才销毁
             if (_travelled >= _range - 1e-4f) Destroy(gameObject);
         }
 

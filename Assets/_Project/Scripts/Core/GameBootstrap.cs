@@ -68,6 +68,9 @@ namespace Kitbash
         private LoadingScreen _loading;
         private BossBrain _boss;
         private Health _bossHealth;
+        private Rect _bossRoomRect;
+        private bool _bossRoomRectValid;
+        private bool _bossBarShown;
         private bool _dying;
         private float _deathTimer;
         private readonly System.Collections.Generic.List<ShopItem> _shopItems = new System.Collections.Generic.List<ShopItem>();
@@ -234,6 +237,8 @@ namespace Kitbash
                 if (_hud != null) _hud.Visible = false;
                 return;
             }
+            // 反馈 #5：Boss 血条只在玩家踏进 Boss 房之后才显示
+            UpdateBossBar();
             if (_hud != null && _inventoryUI != null && !_inventoryUI.IsOpen) _hud.Visible = true;
 
             // 死亡：短暂停顿后回初始房复活
@@ -536,6 +541,8 @@ namespace Kitbash
         {
             _boss = null;
             _bossHealth = null;
+            _bossRoomRectValid = false;
+            _bossBarShown = false;
             if (_hud != null) _hud.SetBoss(null);
 
             int hp = _layer <= 1 ? 20 : (_layer == 2 ? 30 : 40);
@@ -562,7 +569,9 @@ namespace Kitbash
                     _boss = boss;
                     _bossHealth = boss.Health;
                     _bossHealth.OnDied += OnBossDefeated;
-                    if (_hud != null) _hud.SetBoss(_bossHealth);
+                    // 反馈 #5：只记房间范围，等玩家真的走进 Boss 房再挂 HUD 血条
+                    _bossRoomRect = room.WorldRect;
+                    _bossRoomRectValid = true;
                 }
                 else
                 {
@@ -659,6 +668,27 @@ namespace Kitbash
         /// <summary>Boss 血量（测试用）。</summary>
         public Health BossHealth => _bossHealth;
 
+        /// <summary>HUD（测试用）。</summary>
+        public HudDebug Hud => _hud;
+
+        /// <summary>测试用：直接让玩家死亡，验证金币归零与层数回到初始房（第五轮反馈 #4）。</summary>
+        public void DebugKillPlayer()
+        {
+            OnPlayerDied();
+        }
+
+        /// <summary>反馈 #5：Boss 血条只在 Boss 房内显示，离开/未进入都隐藏。</summary>
+        private void UpdateBossBar()
+        {
+            if (_hud == null) return;
+            bool alive = _boss != null && _bossHealth != null && !_bossHealth.IsDead;
+            bool inside = alive && _bossRoomRectValid && _player != null &&
+                          _bossRoomRect.Contains((Vector2)_player.transform.position);
+            if (inside == _bossBarShown) return;
+            _bossBarShown = inside;
+            _hud.SetBoss(inside ? _bossHealth : null);
+        }
+
         /// <summary>玩家死亡：停止控制，1.5 秒后回初始房复活。</summary>
         public void OnPlayerDied()
         {
@@ -667,7 +697,15 @@ namespace Kitbash
             _deathTimer = 1.5f;
             if (_player != null) _player.enabled = false;
             if (_combat != null) _combat.enabled = false;
-            if (_hud != null) _hud.SetDying(true);
+            // 反馈 #4：死亡金币归零，右上角层数回初始房（HUD 文本由 _inLobby 决定）
+            Gold = 0;
+            _bossBarShown = false;
+            if (_hud != null)
+            {
+                _hud.SetDying(true);
+                _hud.SetGold(0);
+                _hud.SetBoss(null);
+            }
             if (_levelRoot != null)
             {
                 Destroy(_levelRoot.gameObject);
