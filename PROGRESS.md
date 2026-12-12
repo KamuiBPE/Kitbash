@@ -311,3 +311,20 @@ IMGUI 的 `OnGUI` 画出来的东西不在 UI 层级里，Pipeline / 编辑器�
 （顺带确认反馈 #4：实机截图里生命显示 65/70，装备带来的上限加成已生效）
 
 **仍未替换（程序化占位）**：传送门、宝箱、篝火/商人、宝石、锁、武器图标、特效。
+
+## v1.8 — 自绘素材接入位（2026-12-12）
+
+用户选择「自绘」剩余道具（交接文档 5.3 清单），所以这一版把**代码侧接入点先铺好**，
+画好的 PNG 按文件名丢进目录即可生效，不需要改代码。
+
+- `PixelArt` 的 `PortalSprite / ChestSprite / CampfireSprite / PedestalSprite / DummySprite / LockSprite / GemSprite`
+  都改成「先 `LoadArt` 取真实素材，缺失回退程序化占位」。
+- 预留目录：`Resources/Art/Props/`、`Resources/Art/Gems/`、`Resources/Art/UI/`。
+- 缺素材时会在 Player.log 打一次提示（每个文件一条），可以当待办清单看；素材到位后自动消失。
+- 详细规格（文件名 / 尺寸 / 编号对应关系 / 配色建议）：
+  `demo策划文件/Kitbash_自绘素材需求_v1.8.md`
+
+**v1.8 验证**：构建 errors=0；-autotest 24 张通过；Player.log 异常 0（仅 14 条缺素材提示）
+
+**待用户自绘**：portal 16²、chest/chest_open 32²、campfire 32²、pedestal 16²、dummy 32²、
+gem_0..7 各 16²、lock 12²。

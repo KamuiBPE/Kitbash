@@ -191,6 +191,9 @@ namespace Kitbash
         /// <summary>16×16 出口传送门：青色菱形，中间一点亮光。</summary>
         public static Sprite PortalSprite()
         {
+            var art = LoadArt("Art/Props/portal");
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 edge = new Color32(0x2A, 0xC8, 0xD8, 0xFF);
             Color32 core = new Color32(0xB8, 0xF4, 0xFA, 0xFF);
@@ -258,6 +261,10 @@ namespace Kitbash
         /// <summary>16×16 宝石图标（策划案 5.8 的外观：菱形/八边形/正方形/六边形/三角形）。</summary>
         public static Sprite GemSprite(Weapons.GemType type)
         {
+            // 自绘素材接入点：Resources/Art/Gems/gem_0..7（与 GemType 的整数值对应）
+            var art = LoadArt("Art/Gems/gem_" + (int)type);
+            if (art != null) return art;
+
             if (GemCache.TryGetValue((int)type, out Sprite cachedGem)) return cachedGem;
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 fill;
@@ -299,6 +306,9 @@ namespace Kitbash
         /// <summary>12×12 锁图标，用于未解锁的宝石槽。</summary>
         public static Sprite LockSprite()
         {
+            var art = LoadArt("Art/UI/lock");
+            if (art != null) return art;
+
             if (LockCache.TryGetValue(0, out Sprite cachedLock)) return cachedLock;
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 body = new Color32(0x9A, 0x9A, 0x9A, 0xFF);
@@ -355,6 +365,9 @@ namespace Kitbash
         /// <summary>32×32 练习木桩：木柱 + 草靶。</summary>
         public static Sprite DummySprite()
         {
+            var art = LoadArt("Art/Props/dummy");
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 wood = new Color32(0x8A, 0x62, 0x3C, 0xFF);
             Color32 woodDark = new Color32(0x5E, 0x40, 0x26, 0xFF);
@@ -380,6 +393,9 @@ namespace Kitbash
         /// <summary>32×32 宝箱：closed=false 时箱盖打开、内部发光。</summary>
         public static Sprite ChestSprite(bool open)
         {
+            var art = LoadArt(open ? "Art/Props/chest_open" : "Art/Props/chest");
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 wood = new Color32(0x8A, 0x5A, 0x2E, 0xFF);
             Color32 woodDark = new Color32(0x5E, 0x3C, 0x1E, 0xFF);
@@ -415,6 +431,9 @@ namespace Kitbash
         /// <summary>32×32 商人火堆与商品台占位。</summary>
         public static Sprite CampfireSprite()
         {
+            var art = LoadArt("Art/Props/campfire");
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 log = new Color32(0x6E, 0x4A, 0x2A, 0xFF);
             Color32 fire = new Color32(0xE8, 0x7A, 0x2E, 0xFF);
@@ -431,6 +450,9 @@ namespace Kitbash
         /// <summary>16×16 商店展示台。</summary>
         public static Sprite PedestalSprite()
         {
+            var art = LoadArt("Art/Props/pedestal");
+            if (art != null) return art;
+
             Color32 clear = new Color32(0, 0, 0, 0);
             Color32 stone = new Color32(0x6A, 0x6E, 0x78, 0xFF);
             Color32 top = new Color32(0x8A, 0x8E, 0x98, 0xFF);
