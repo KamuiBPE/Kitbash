@@ -328,3 +328,18 @@ IMGUI 的 `OnGUI` 画出来的东西不在 UI 层级里，Pipeline / 编辑器�
 
 **待用户自绘**：portal 16²、chest/chest_open 32²、campfire 32²、pedestal 16²、dummy 32²、
 gem_0..7 各 16²、lock 12²。
+
+## v1.9 — 打开工程自动进入 Main 场景（2026-12-12）
+
+**问题**：从 Unity Hub 打开工程时，编辑器停在空白 Untitled 场景，看起来像"工程是空的"。
+原因是 `Library/` 被 `.gitignore` 排除，新克隆的环境没有「上次打开的场景」记录
+（`Library/LastSceneManagerSetup.txt` 内容为 `sceneSetups: []`）；
+而本工程是**纯代码驱动**——`Main.unity` 里只有一个 `Bootstrap`，玩家/地图/UI 全由 `GameBootstrap` 运行时生成，
+所以即使打开了场景，不按 Play 也只有一个空物体。
+
+**修复**：新增 `Scripts/Editor/AutoOpenMainScene.cs`（`[InitializeOnLoad]`）——
+编辑器空闲时若当前是空白 Untitled 场景（未被修改、根物体 ≤2），自动打开 `Main.unity`。
+批处理构建/播放模式下不插手。
+
+**验证**：batchmode 自检 `-executeMethod Kitbash.EditorTools.AutoOpenMainScene.SelfCheck` → **PASS**
+（空白场景判定为 true、已打开真实场景后判定为 false、实际打开后路径为 `Assets/_Project/Scenes/Main.unity`）
