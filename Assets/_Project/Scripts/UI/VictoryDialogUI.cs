@@ -78,7 +78,7 @@ namespace Kitbash.UI
             // 标题
             var titleRoot = UIBuilder.Node(panelRt, "Title");
             UIBuilder.PlaceTopCenter(titleRoot, 12f, 220f, 28f);
-            var title = UIBuilder.Label(titleRoot, "Text", "击败 Boss！", 24f, UISprites.Accent,
+            var title = UIBuilder.Label(titleRoot, "Text", "击败 Boss！", 24f, UISprites.TextDark,
                 TextAlignmentOptions.Center);
             UIRoot.Stretch(title.rectTransform);
 
@@ -87,7 +87,7 @@ namespace Kitbash.UI
             UIBuilder.PlaceTopCenter(bodyRoot, 48f, 220f, 34f);
             var body = UIBuilder.Label(bodyRoot, "Text",
                 "若选择继续游玩，将在初始房重生。\n返回主菜单将结束本局。",
-                12f, UISprites.TextDim, TextAlignmentOptions.Center);
+                12f, UISprites.TextMutedDark, TextAlignmentOptions.Center);
             body.enableWordWrapping = true;
             UIRoot.Stretch(body.rectTransform);
 

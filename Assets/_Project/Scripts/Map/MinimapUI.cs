@@ -117,7 +117,7 @@ namespace Kitbash.UI
 
             var miniLabel = UIBuilder.Node(mini, "Label");
             UIBuilder.PlaceBottomCenter(miniLabel, 2f, MiniW - 6f, 14f);
-            _miniLayer = UIBuilder.Label(miniLabel, "Text", "M 地图", 12f, UISprites.TextDim,
+            _miniLayer = UIBuilder.Label(miniLabel, "Text", "M 地图", 12f, UISprites.TextMutedDark,
                 TextAlignmentOptions.Center);
             UIRoot.Stretch(_miniLayer.rectTransform);
 
@@ -140,7 +140,7 @@ namespace Kitbash.UI
             var titleRoot = UIBuilder.Node(bigPanel, "Title");
             UIBuilder.PlaceTopLeft(titleRoot, 8f, 6f, BigW - 16f, 16f);
             _bigTitle = UIBuilder.Label(titleRoot, "Text", "本层地图（M / Esc 关闭）", 12f,
-                UISprites.TextMain, TextAlignmentOptions.Left);
+                UISprites.TextDark, TextAlignmentOptions.Left);
             UIRoot.Stretch(_bigTitle.rectTransform);
 
             _bigContent = UIBuilder.Node(bigPanel, "Content");

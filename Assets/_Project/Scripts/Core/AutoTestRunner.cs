@@ -175,6 +175,12 @@ namespace Kitbash
                 Debug.Log(string.Format("[AutoTest] shop bought={0} gold={1}", bought, _boot.Gold));
             }
 
+            // 10b) 第六轮反馈 #12/#21：商人营地——帐篷在商品右边、篝火在帐篷下面、商人在篝火右边
+            _boot.DebugSpawnMerchantCampNearPlayer();
+            yield return new WaitForSeconds(0.4f);
+            Shot("15_merchant_camp");
+            yield return null;
+
             // 11) 出售：验证移除物品与金币增加
             _boot.DebugSell(0, false);
 
@@ -341,6 +347,12 @@ namespace Kitbash
                 Shot("30_axe_skill_e_crack");
                 yield return null;
             }
+
+            // 30b) 第六轮 #8/#16：小怪预警（扇形 / 圆形 / 瞄准线）
+            _boot.DebugSpawnWarningsNearPlayer();
+            yield return new WaitForSeconds(0.9f);
+            Shot("31_warnings");
+            yield return null;
 
             Debug.Log("[AutoTest] done, screenshots saved");
             yield return new WaitForSeconds(0.4f);

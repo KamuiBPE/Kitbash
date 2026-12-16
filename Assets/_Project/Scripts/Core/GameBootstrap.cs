@@ -426,25 +426,48 @@ namespace Kitbash
             return CreateChestAt((Vector2)_player.transform.position + new Vector2(2f, 0f));
         }
 
-        /// <summary>商人房：火堆 + 商人 + 4×2 商品台（第七章）。</summary>
+        /// <summary>商人房：商品台 + 帐篷（商品右边）+ 篝火（帐篷下面）+ 商人（篝火右边）（第六轮反馈 #12/#21）。</summary>
         private void CreateMerchantCamp(RoomNode room)
         {
+            CreateMerchantCampAt(room.Center);
+        }
+
+        /// <summary>测试用：在玩家上方临时放一套商人营地（帐篷 + 篝火 + 商人 + 商品台）。</summary>
+        public void DebugSpawnMerchantCampNearPlayer()
+        {
+            CreateMerchantCampAt((Vector2)_player.transform.position + new Vector2(0f, 2.5f));
+        }
+
+        private void CreateMerchantCampAt(Vector2 c)
+        {
+
+            // 帐篷 64×64：在商品台右边
+            var tent = new GameObject("Tent");
+            tent.transform.SetParent(_levelRoot, false);
+            tent.transform.position = c + new Vector2(2.6f, 1.0f);
+            var tentSr = tent.AddComponent<SpriteRenderer>();
+            tentSr.sprite = PixelArt.TentSprite();
+            tentSr.sortingOrder = 4;
+
+            // 篝火 32×32：在帐篷下面，4 帧循环动画 + 暖光
             var fire = new GameObject("MerchantFire");
             fire.transform.SetParent(_levelRoot, false);
-            fire.transform.position = room.Center + new Vector2(2.4f, 0f);
+            fire.transform.position = c + new Vector2(2.6f, -1.3f);
             var fireSr = fire.AddComponent<SpriteRenderer>();
-            fireSr.sprite = PixelArt.CampfireSprite();
-            fireSr.sortingOrder = 4;
+            fireSr.sprite = PixelArt.CampfireFrame(0);
+            fireSr.sortingOrder = 5;
+            fire.AddComponent<Kitbash.World.CampfireAnim>().Init(fireSr);
+            Kitbash.World.WarmLight.Attach(fire.transform, 4.6f, 0.24f, 3.0f);
 
+            // 商人 32×32：在篝火右边
             var merchant = new GameObject("Merchant");
             merchant.transform.SetParent(_levelRoot, false);
-            merchant.transform.position = room.Center + new Vector2(3.4f, 0f);
+            merchant.transform.position = c + new Vector2(4.1f, -1.3f);
             var merchantSr = merchant.AddComponent<SpriteRenderer>();
-            merchantSr.sprite = PixelArt.PlayerSprite(true);
-            merchantSr.color = new Color(0.95f, 0.85f, 0.6f);
+            merchantSr.sprite = PixelArt.MerchantSprite();
             merchantSr.sortingOrder = 6;
 
-            CreateShopAt(room.Center + new Vector2(-1.5f, 0.4f));
+            CreateShopAt(c + new Vector2(-1.5f, 0.4f));
         }
 
         /// <summary>4×2 商品台：上排四个部件（200G）、下排四颗宝石（100G）。</summary>
@@ -473,11 +496,11 @@ namespace Kitbash
             var iconGo = new GameObject("Icon");
             iconGo.transform.SetParent(go.transform, false);
             iconGo.transform.localPosition = new Vector3(0f, 0.55f, 0f);
-            if (part == null) iconGo.transform.localScale = Vector3.one * 0.7f;
 
             var icon = iconGo.AddComponent<SpriteRenderer>();
+            // 第六轮反馈 #21：掉落/商品图标统一用 16×16 版本（武器用已有 16px 素材，宝石用自绘 16px）
             icon.sprite = part != null
-                ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 10)
+                ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16)
                 : PixelArt.GemSprite(gem);
             icon.sortingOrder = 6;
 
@@ -587,7 +610,7 @@ namespace Kitbash
                     }
                 }
 
-                enemyRoom.Setup(room.WorldRect, list, _player.transform, _combat);
+                enemyRoom.Setup(room.WorldRect, list, _player.transform, _combat, room.Type == RoomType.Boss);
             }
         }
 
@@ -620,6 +643,9 @@ namespace Kitbash
             var loot = go.AddComponent<LootOnDeath>();
             loot.Layer = _layer;
             loot.Weapon = _weapon;
+
+            // 第六轮反馈 #4：先生成但保持隐藏，等 EnemyRoom 分批刷新时才 SetActive(true) 出场
+            go.SetActive(false);
             return brain;
         }
 
@@ -644,6 +670,9 @@ namespace Kitbash
             var loot = go.AddComponent<LootOnDeath>();
             loot.Layer = _layer;
             loot.Weapon = _weapon;
+
+            // 第六轮反馈 #4：先生成但保持隐藏，等 EnemyRoom 分批刷新时才 SetActive(true) 出场
+            go.SetActive(false);
             return brain;
         }
 
@@ -831,11 +860,11 @@ namespace Kitbash
             switch (kind)
             {
                 case LootKind.Part:
-                    sr.sprite = WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 10);
+                    // 第六轮反馈 #21：掉落物统一 16×16
+                    sr.sprite = WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16);
                     break;
                 case LootKind.Gem:
                     sr.sprite = PixelArt.GemSprite(gem);
-                    go.transform.localScale = Vector3.one * 0.6f;
                     break;
                 default:
                     sr.sprite = Resources.Load<Sprite>("Art/Weapons/gold_10");
@@ -1265,6 +1294,21 @@ namespace Kitbash
 
         // ---------------- 构建 ----------------
 
+        /// <summary>测试用：在玩家周围摆一套小怪攻击预警（扇形 / 圆形 / 瞄准线），给 -autotest 截图。</summary>
+        public void DebugSpawnWarningsNearPlayer()
+        {
+            Vector2 p = _player.transform.position;
+            CombatWarnings.Sector(p + new Vector2(-3.5f, 0.5f), Vector2.right, 1.62f, 90f, 2.5f,
+                new Color(1f, 0.2f, 0.2f, 1f));
+            CombatWarnings.Circle(p + new Vector2(0.5f, 2.6f), 1.44f, 2.5f, new Color(1f, 0.25f, 0.2f, 1f));
+
+            var src = new GameObject("AimSrc").transform;
+            src.position = p + new Vector2(3f, -0.5f);
+            var dst = new GameObject("AimDst").transform;
+            dst.position = p + new Vector2(5.5f, 1.2f);
+            CombatWarnings.AimLine(src, dst, 2.5f, new Color(1f, 0.25f, 0.25f, 1f));
+        }
+
         private void BuildCameraAndLight()
         {
             var camGo = new GameObject("MainCamera");
@@ -1347,8 +1391,8 @@ namespace Kitbash
             var go = new GameObject("Weapon");
             go.transform.SetParent(_player.transform, false);
             // 反馈 #4：挂点必须落在整数像素上（32 PPU），否则整把武器在旋转时抖/出缝。
-            // 0.5625 = 18/32，0.09375 = 3/32
-            go.transform.localPosition = new Vector3(0.5625f, 0.09375f, 0f);
+            // 第六轮反馈 #10：挂点往左移 6 像素 → 0.5625 - 6/32 = 0.375（12/32），y = 3/32
+            go.transform.localPosition = new Vector3(0.375f, 0.09375f, 0f);
 
             _weaponView = go.AddComponent<WeaponView>();
             _weaponView.Build();

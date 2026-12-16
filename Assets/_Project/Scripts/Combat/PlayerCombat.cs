@@ -480,12 +480,14 @@ namespace Kitbash.Combat
 
             if (target.Health.IsDead && !wasDead)
             {
-                Tech = Mathf.Min(MaxTech, Tech + 5);
+                // 第六轮反馈 #5：击杀回能从 5 削到 2
+                Tech = Mathf.Min(MaxTech, Tech + 2);
                 HealEnergy = Mathf.Min(10, HealEnergy + 1);
             }
             else
             {
-                Tech = Mathf.Min(MaxTech, Tech + (heavy ? 2 : 1));
+                // 第六轮反馈 #5：重击（含普通命中）回能从 2 削到 1
+                Tech = Mathf.Min(MaxTech, Tech + (heavy ? 1 : 1));
             }
         }
 

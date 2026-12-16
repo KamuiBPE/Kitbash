@@ -415,12 +415,12 @@ namespace Kitbash
         /// </summary>
         public static Sprite CrackSprite(int variant)
         {
-            int v = ((variant % 2) + 2) % 2;
-            if (CrackCache.TryGetValue(v, out Sprite cached)) return cached;
+            // 第六轮反馈 #20：换成了作者自绘的 80×32 裂痕（一条裂纹链），不再区分变体
+            if (CrackCache.TryGetValue(0, out Sprite cached)) return cached;
 
-            var art = LoadArt("Art/FX/crack_" + v);
+            var art = LoadArt("Art/FX/crack_0");
             if (art == null) art = LineSprite();
-            CrackCache[v] = art;
+            CrackCache[0] = art;
             return art;
         }
 
@@ -692,6 +692,170 @@ namespace Kitbash
                 if (y >= 18 && y <= 20 && (x == 9 || x == 22)) return tunicDark;
                 return clear;
             }, new Vector2(0.5f, 0.5f));
+        }
+
+        // ===================== 第六轮（v1.13）自绘素材 =====================
+
+        private static readonly System.Collections.Generic.Dictionary<string, Sprite> DynCache =
+            new System.Collections.Generic.Dictionary<string, Sprite>();
+
+        /// <summary>32×32 火把（自绘），缺失回退到程序化火把。</summary>
+        public static Sprite TorchSprite()
+        {
+            var art = LoadArt("Art/Props/torch");
+            if (art != null) return art;
+
+            Color32 clear = new Color32(0, 0, 0, 0);
+            return MakeSprite(32, 32, (x, y) =>
+            {
+                if (x >= 14 && x <= 17 && y >= 2 && y <= 20) return new Color32(0x6B, 0x4A, 0x2F, 0xFF);
+                if (y >= 21 && y <= 29 && Mathf.Abs(x - 15.5f) <= (y - 20) * 0.4f) return new Color32(0xFF, 0x7A, 0x2A, 0xFF);
+                return clear;
+            }, new Vector2(0.5f, 0.5f));
+        }
+
+        public static Sprite TentSprite()
+        {
+            var art = LoadArt("Art/Props/tent");
+            if (art != null) return art;
+            return MakeSprite(64, 64, (x, y) => y < 40 && Mathf.Abs(x - 31.5f) <= (y - 8) * 0.5f
+                ? new Color32(0x7A, 0x5A, 0xC0, 0xFF) : new Color32(0, 0, 0, 0), new Vector2(0.5f, 0.5f));
+        }
+
+        public static Sprite MerchantSprite()
+        {
+            var art = LoadArt("Art/Props/merchant");
+            if (art != null) return art;
+            return PlayerSprite(true);
+        }
+
+        /// <summary>篝火动画帧 32×32（4 帧），缺失回退到旧静态图/程序化。</summary>
+        public static Sprite CampfireFrame(int frame)
+        {
+            int f = ((frame % 4) + 4) % 4;
+            var art = LoadArt("Art/Props/campfire_" + f);
+            if (art != null) return art;
+            return CampfireSprite();
+        }
+
+        /// <summary>32×32 箭矢（自绘），缺失回退到白色短线。</summary>
+        public static Sprite ArrowSprite()
+        {
+            var art = LoadArt("Art/FX/arrow");
+            if (art != null) return art;
+            return LineSprite();
+        }
+
+        /// <summary>64×64 圆形柔光（火把/篝火的暖光滤镜）：中心最亮、边缘归零，Bilinear。</summary>
+        public static Sprite GlowSprite()
+        {
+            if (DynCache.TryGetValue("glow", out Sprite cached)) return cached;
+            const int size = 64;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                name = "glow"
+            };
+            var px = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - (size - 1) * 0.5f;
+                    float dy = y - (size - 1) * 0.5f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy) / (size * 0.5f);
+                    float a = Mathf.Clamp01(1f - d);
+                    a *= a;
+                    px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            Sprite sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), PPU, 0,
+                SpriteMeshType.FullRect);
+            DynCache["glow"] = sp;
+            return sp;
+        }
+
+        /// <summary>扇形预警贴图：64×64、半径 30px、朝 +X。outline=true 只画外弧 + 两条半径边。</summary>
+        public static Sprite SectorSprite(float arcDeg, bool outline)
+        {
+            string key = "sector_" + Mathf.RoundToInt(arcDeg) + (outline ? "_o" : "_f");
+            if (DynCache.TryGetValue(key, out Sprite cached)) return cached;
+
+            float half = arcDeg * 0.5f;
+            float rad = half * Mathf.Deg2Rad;
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 white = new Color32(255, 255, 255, 255);
+
+            Sprite sp = MakeSprite(64, 64, (x, y) =>
+            {
+                float dx = x - 31.5f;
+                float dy = y - 31.5f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                if (d > 30.5f) return clear;
+                if (Mathf.Abs(Mathf.Atan2(dy, dx)) * Mathf.Rad2Deg > half) return clear;
+                if (!outline) return white;
+                if (d >= 28.5f) return white;   // 外弧
+                float perpA = Mathf.Abs(-dx * Mathf.Sin(rad) + dy * Mathf.Cos(rad));
+                float perpB = Mathf.Abs(dx * Mathf.Sin(rad) + dy * Mathf.Cos(rad));
+                return perpA <= 1.2f || perpB <= 1.2f ? white : clear;
+            }, new Vector2(0.5f, 0.5f));
+
+            DynCache[key] = sp;
+            return sp;
+        }
+
+        /// <summary>圆形预警贴图：64×64、半径 30px。outline=true 只画圆环。</summary>
+        public static Sprite CircleSprite(bool outline)
+        {
+            string key = outline ? "circle_o" : "circle_f";
+            if (DynCache.TryGetValue(key, out Sprite cached)) return cached;
+
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 white = new Color32(255, 255, 255, 255);
+            Sprite sp = MakeSprite(64, 64, (x, y) =>
+            {
+                float dx = x - 31.5f;
+                float dy = y - 31.5f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                if (d > 30.5f) return clear;
+                if (!outline) return white;
+                return d >= 28.5f ? white : clear;
+            }, new Vector2(0.5f, 0.5f));
+
+            DynCache[key] = sp;
+            return sp;
+        }
+
+        // ---- 角色四向动画（v1.13）：dir = 0 左 / 1 右 / 2 上 / 3 下 ----
+        private static readonly string[] PlayerDirKeys = { "left", "right", "up", "down" };
+
+        public static Sprite PlayerRunFrame(int dir, int frame)
+        {
+            int d = ((dir % 4) + 4) % 4;
+            int f = ((frame % 8) + 8) % 8;
+            var art = LoadArt("Art/Player/run_" + PlayerDirKeys[d] + "_" + f);
+            if (art != null) return art;
+            return PlayerFront(f);
+        }
+
+        public static Sprite PlayerIdleFrame(int dir, int frame)
+        {
+            int d = ((dir % 4) + 4) % 4;
+            int f = ((frame % 8) + 8) % 8;
+            var art = LoadArt("Art/Player/idle_" + PlayerDirKeys[d] + "_" + f);
+            if (art != null) return art;
+            return PlayerFront(f);
+        }
+
+        public static Sprite PlayerDashSprite(int dir)
+        {
+            int d = ((dir % 4) + 4) % 4;
+            var art = LoadArt("Art/Player/dash_" + PlayerDirKeys[d]);
+            if (art != null) return art;
+            return PlayerRunFrame(d, 0);
         }
     }
 }

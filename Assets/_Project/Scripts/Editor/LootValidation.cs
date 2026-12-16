@@ -49,8 +49,9 @@ namespace Kitbash.EditorTools
                     min = Mathf.Min(min, gold);
                     max = Mathf.Max(max, gold);
                 }
-                int expectedMin = LootService.GoldRanges[layer - 1][0];
-                int expectedMax = LootService.GoldRanges[layer - 1][1];
+                // RollGold 返回的是「区间总额 / 3」（金币贴图拆分用），这里跟着换算
+                int expectedMin = Mathf.Max(1, LootService.GoldRanges[layer - 1][0] / 3);
+                int expectedMax = Mathf.Max(1, LootService.GoldRanges[layer - 1][1] / 3);
                 if (min < expectedMin || max > expectedMax)
                 {
                     fails++;

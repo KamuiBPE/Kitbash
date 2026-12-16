@@ -8,7 +8,8 @@ namespace Kitbash.Weapons
     /// <summary>背包与装备数据（不依赖 UI）。</summary>
     public class InventoryModel
     {
-        public const int BagWidth = 5;
+        // 第六轮反馈 #22：作者新的背包底板是 6 列 × 10 行（内框 16px + 4px 间距），从 5×10 扩到 6×10
+        public const int BagWidth = 6;
         public const int BagHeight = 10;
         public const int BagSize = BagWidth * BagHeight;
 

@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 3e659f1548564f1409828ef308f0befc
+guid: 6e25fb0feee4a5849b5c4037e3298b5d
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: 279938970165963256
-    second: crack_1_0
+      213: -6255053980048798553
+    second: run_right_5_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -100,13 +100,13 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: crack_1_0
+      name: run_right_5_0
       rect:
         serializedVersion: 2
         x: 0
         y: 0
-        width: 64
-        height: 64
+        width: 96
+        height: 80
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}
@@ -115,8 +115,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: 8f9e78b920b82e300800000000000000
-      internalID: 279938970165963256
+      spriteID: 7ac4c4cbb859139a0800000000000000
+      internalID: -6255053980048798553
       vertices: []
       indices: 
       edges: []

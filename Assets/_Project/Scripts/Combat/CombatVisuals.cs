@@ -86,21 +86,21 @@ namespace Kitbash.Combat
             var root = new GameObject("Crack");
             root.transform.position = origin;
 
-            // 沿攻击方向每隔约 0.78 单位叠一块：裂痕会连成一道，而不是一大团黑
-            int count = Mathf.Clamp(Mathf.RoundToInt(length / 0.78f), 3, 12);
+            // 第六轮反馈 #20：裂痕贴图换成自绘的 80×32（2.5 单位长的一条裂纹链），
+            // 沿攻击方向每 2.1 单位搭接一块即可连成一道
+            const float step = 2.1f;
+            int count = Mathf.Max(1, Mathf.CeilToInt(length / step));
             var renderers = new SpriteRenderer[count];
             for (int i = 0; i < count; i++)
             {
-                float t = Mathf.Lerp(0.08f, 0.97f, i / (count - 1f));
-                Vector2 p = origin + dir * (length * t) + side * Random.Range(-0.16f, 0.16f);
+                float t = count == 1 ? 0.5f : Mathf.Lerp(0.12f, 0.92f, i / (count - 1f));
+                Vector2 p = origin + dir * (length * t) + side * Random.Range(-0.08f, 0.08f);
 
                 var seg = new GameObject("Seg" + i);
                 seg.transform.SetParent(root.transform, false);
                 seg.transform.position = p;
-                seg.transform.rotation = Quaternion.Euler(0f, 0f, baseAngle + Random.Range(-28f, 28f));
-                // 贴图 64px = 2 单位，这里缩到 1.1~1.6 单位一块
-                float size = Random.Range(0.55f, 0.80f);
-                seg.transform.localScale = new Vector3(size, size, 1f);
+                seg.transform.rotation = Quaternion.Euler(0f, 0f, baseAngle + Random.Range(-4f, 4f));
+                seg.transform.localScale = new Vector3(1f, Random.Range(0.9f, 1.1f), 1f);
 
                 var sr = seg.AddComponent<SpriteRenderer>();
                 sr.sprite = PixelArt.CrackSprite(i & 1);
@@ -150,14 +150,14 @@ namespace Kitbash.Combat
             /// <summary>自绘素材是 34×34 像素。</summary>
             private const float PartSizePx = 34f;
 
-            /// <summary>放大到贴图原大小的两倍。</summary>
-            private const float DisplayScale = 2f;
+            /// <summary>放大到贴图原大小的 1.6 倍（第六轮反馈 #1：从 2 倍降到 1.6 倍）。</summary>
+            private const float DisplayScale = 1.6f;
 
             /// <summary>拼图里剑尖离底边 8 像素（素材留白），扣掉它落点才正好在剑尖上。</summary>
             private const float TipInset = 8f / PixelArt.PPU * DisplayScale;
 
-            /// <summary>从落点上方多高开始落（世界单位）。剑全长 8.5，留点余量让它从画外进来。</summary>
-            private const float FallStart = 9f;
+            /// <summary>从落点上方多高开始落（世界单位）。剑全长 4.25×1.6=6.8，留点余量让它从画外进来。</summary>
+            private const float FallStart = 8f;
             private const float FallDuration = 0.24f;
             private const float PlantedHold = 0.32f;
             private const float FadeDuration = 0.24f;

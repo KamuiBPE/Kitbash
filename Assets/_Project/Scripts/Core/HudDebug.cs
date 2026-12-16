@@ -100,6 +100,7 @@ namespace Kitbash
             // 面板数值
             var statsRoot = UIBuilder.Node(_hudRoot, "WeaponStats");
             UIBuilder.PlaceTopLeft(statsRoot, 5f, 63f, 320f, 16f);
+            AddBacking(statsRoot);
             _weaponLabel = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextMain,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(_weaponLabel.rectTransform);
@@ -107,6 +108,7 @@ namespace Kitbash
             // 初始房操作提示
             var lobbyRoot = UIBuilder.Node(_hudRoot, "LobbyHint");
             UIBuilder.PlaceTopLeft(lobbyRoot, 5f, 81f, 500f, 16f);
+            AddBacking(lobbyRoot);
             _lobbyLabel = UIBuilder.Label(lobbyRoot, "Text",
                 "初始房：WASD 移动，F 选择武器 / 进入地牢", 12f, UISprites.TextMain, TextAlignmentOptions.Left);
             UIRoot.Stretch(_lobbyLabel.rectTransform);
@@ -114,12 +116,14 @@ namespace Kitbash
             // 右上：层数与金币（小地图下方）
             var infoRoot = UIBuilder.Node(_hudRoot, "LayerInfo");
             UIBuilder.PlaceTopRight(infoRoot, 96f, 62f, 110f, 16f);
+            AddBacking(infoRoot);
             _infoLabel = UIBuilder.Label(infoRoot, "Text", string.Empty, 12f, UISprites.Accent,
                 TextAlignmentOptions.Right);
             UIRoot.Stretch(_infoLabel.rectTransform);
 
             var goldRoot = UIBuilder.Node(_hudRoot, "GoldInfo");
             UIBuilder.PlaceTopRight(goldRoot, 96f, 80f, 110f, 16f);
+            AddBacking(goldRoot);
             _goldLabel = UIBuilder.Label(goldRoot, "Text", "金币 0", 12f, UISprites.Accent,
                 TextAlignmentOptions.Right);
             UIRoot.Stretch(_goldLabel.rectTransform);
@@ -183,7 +187,15 @@ namespace Kitbash
             _dyingRoot.SetActive(false);
         }
 
-        /// <summary>建一条带内嵌文字的血条，返回填充 Image。</summary>
+        /// <summary>第六轮 #14：在直接盖在场景上的 HUD 文字后面垫一条半透明深色，亮色地板上也看得清。</summary>
+        private static void AddBacking(Transform node, float alpha = 0.42f)
+        {
+            var back = UIBuilder.Solid(node, "Back", new Color(0f, 0f, 0f, alpha));
+            UIRoot.Stretch(back.rectTransform);
+            back.transform.SetAsFirstSibling();
+        }
+
+        /// <summary>建一条带内嵌文字的条，返回填充 Image。</summary>
         private Image MakeBar(string name, float x, float y, float w, float h, Color color, out TMP_Text label)
         {
             var root = UIBuilder.Node(_hudRoot, name);

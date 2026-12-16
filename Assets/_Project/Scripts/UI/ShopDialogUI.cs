@@ -101,30 +101,30 @@ namespace Kitbash.UI
 
             var titleRoot = UIBuilder.Node(panelRt, "Title");
             UIBuilder.PlaceTopLeft(titleRoot, 14f, 10f, 120f, 28f);
-            var title = UIBuilder.Label(titleRoot, "Text", "商店", 24f, UISprites.Accent, TextAlignmentOptions.Left);
+            var title = UIBuilder.Label(titleRoot, "Text", "商店", 24f, UISprites.TextDark, TextAlignmentOptions.Left);
             UIRoot.Stretch(title.rectTransform);
 
             var nameRoot = UIBuilder.Node(panelRt, "ItemName");
             UIBuilder.PlaceTopLeft(nameRoot, 14f, 42f, 252f, 16f);
-            _nameText = UIBuilder.Label(nameRoot, "Text", string.Empty, 12f, UISprites.TextMain,
+            _nameText = UIBuilder.Label(nameRoot, "Text", string.Empty, 12f, UISprites.TextDark,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(_nameText.rectTransform);
 
             var detailRoot = UIBuilder.Node(panelRt, "ItemDetail");
             UIBuilder.PlaceTopLeft(detailRoot, 14f, 60f, 252f, 16f);
-            _detailText = UIBuilder.Label(detailRoot, "Text", string.Empty, 12f, UISprites.TextDim,
+            _detailText = UIBuilder.Label(detailRoot, "Text", string.Empty, 12f, UISprites.TextMutedDark,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(_detailText.rectTransform);
 
             var priceRoot = UIBuilder.Node(panelRt, "Price");
             UIBuilder.PlaceTopLeft(priceRoot, 14f, 82f, 252f, 16f);
-            _priceText = UIBuilder.Label(priceRoot, "Text", string.Empty, 12f, UISprites.TextMain,
+            _priceText = UIBuilder.Label(priceRoot, "Text", string.Empty, 12f, UISprites.TextDark,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(_priceText.rectTransform);
 
             var msgRoot = UIBuilder.Node(panelRt, "Message");
             UIBuilder.PlaceTopLeft(msgRoot, 14f, 100f, 252f, 16f);
-            _messageText = UIBuilder.Label(msgRoot, "Text", string.Empty, 12f, new Color(1f, 0.6f, 0.4f),
+            _messageText = UIBuilder.Label(msgRoot, "Text", string.Empty, 12f, new Color(0.62f, 0.12f, 0.10f),
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(_messageText.rectTransform);
 

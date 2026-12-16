@@ -1,5 +1,10 @@
 // EnemyBrain.cs
 // 作用：M6 的四种小怪——近战、持盾、投弹、弓箭，含前摇提示、持盾正面免伤、冲撞摔倒。
+// 第六轮（v1.13）：
+//   #6 移动时叠加横向摆动、停下时绕玩家侧移，走位不再呆站；
+//   #7 伤害判定半径整体 ×0.9；
+//   #8 近战攻击不再染红身体，改为「扇形边框 + 由内向外长的红色扇形」，与真实命中扇形完全一致；
+//   #16 弓箭改为跟踪玩家的红色瞄准线，炸弹改为与爆炸半径一致的圆形预警。
 // 技巧：没有刚体，直接改 transform 并夹在房间矩形内，符合策划案“怪物可与玩家重叠”；伤害统一走 PlayerCombat.TakeHit。
 using System.Collections;
 using UnityEngine;
@@ -20,11 +25,22 @@ namespace Kitbash.Enemies
         protected PlayerCombat PlayerCombat;
         protected bool Activated;
 
+        // 第六轮反馈 #6：每个怪一个随机相位，用来做横向摆动 / 绕行方向
+        private float _strafePhase;
+        private bool _strafeInit;
+
         protected virtual void Awake()
         {
             if (Health == null) Health = GetComponent<Health>();
             if (Renderer == null) Renderer = GetComponent<SpriteRenderer>();
             Health.OnDied += OnDied;
+        }
+
+        protected void EnsureStrafe()
+        {
+            if (_strafeInit) return;
+            _strafeInit = true;
+            _strafePhase = Random.value * 100f;
         }
 
         protected virtual void OnDied()
@@ -38,6 +54,7 @@ namespace Kitbash.Enemies
             Player = player;
             PlayerCombat = combat;
             Activated = true;
+            EnsureStrafe();
         }
 
         protected virtual void Update()
@@ -51,12 +68,37 @@ namespace Kitbash.Enemies
 
         protected abstract void Tick();
 
-        protected void MoveToward(Vector2 target, float speed)
+        /// <summary>
+        /// 朝目标移动；叠加一条垂直于目标方向的横向摆动（sin 相位），走位更活。
+        /// 速度不变，只是方向在左右偏。
+        /// </summary>
+        protected void MoveToward(Vector2 target, float speed, float strafe = 0.55f)
         {
             Vector2 delta = target - (Vector2)transform.position;
             if (delta.sqrMagnitude < 0.0001f) return;
-            transform.position += (Vector3)(delta.normalized * (speed * Time.deltaTime));
-            Face(delta.x);
+            Vector2 dir = delta.normalized;
+            if (strafe > 0f)
+            {
+                EnsureStrafe();
+                float sway = Mathf.Sin(Time.time * 2.3f + _strafePhase) * strafe;
+                Vector2 side = new Vector2(-dir.y, dir.x);
+                dir = (dir + side * sway).normalized;
+            }
+            transform.position += (Vector3)(dir * (speed * Time.deltaTime));
+            Face(dir.x);
+        }
+
+        /// <summary>在目标距离合适时不要站桩：绕玩家侧向移动（速度比追击慢一点）。</summary>
+        protected void Strafe(float speed)
+        {
+            if (Player == null) return;
+            EnsureStrafe();
+            Vector2 radial = ((Vector2)Player.position - (Vector2)transform.position).normalized;
+            float sign = Mathf.Sin(Time.time * 0.9f + _strafePhase) >= 0f ? 1f : -1f;
+            Vector2 side = new Vector2(-radial.y, radial.x) * sign;
+            transform.position += (Vector3)(side * (speed * Time.deltaTime));
+            // 侧移时朝向仍然面向玩家
+            Face(radial.x);
         }
 
         protected void Face(float dx)
@@ -83,43 +125,71 @@ namespace Kitbash.Enemies
         {
             if (PlayerCombat != null) PlayerCombat.TakeHit(damage);
         }
-
-        protected IEnumerator FlashThen(System.Action action, float windup, Color color)
-        {
-            if (Renderer != null) Renderer.color = color;
-            yield return new WaitForSeconds(windup);
-            if (Renderer != null) Renderer.color = Color.white;
-            if (!Health.IsDead) action?.Invoke();
-        }
     }
 
-    /// <summary>近战：走到玩家身边，红光前摇后劈砍。</summary>
+    /// <summary>近战：走到玩家身边，扇形预警（0.35 秒）后挥砍。</summary>
     public class MeleeEnemy : EnemyBrain
     {
         private float _attackTimer;
+
+        /// <summary>攻击半径：原 1.8 × 0.9（第六轮反馈 #7）。</summary>
+        private const float AttackRadius = 1.8f * 0.9f;
+        private const float AttackArc = 90f;
+        private const float Windup = 0.35f;
 
         protected override void Tick()
         {
             float distance = Vector2.Distance(transform.position, Player.position);
             if (distance > 1.3f) MoveToward(Player.position, MoveSpeed);
+            else Strafe(MoveSpeed * 0.6f);
 
             _attackTimer -= Time.deltaTime;
             if (distance <= 1.5f && _attackTimer <= 0f)
             {
                 _attackTimer = 1.2f;
-                StartCoroutine(FlashThen(() =>
-                {
-                    if (PlayerInRange(1.8f)) HitPlayer(AttackDamage);
-                }, 0.35f, new Color(1f, 0.35f, 0.35f)));
+                StartCoroutine(Slash());
             }
+        }
+
+        private IEnumerator Slash()
+        {
+            Vector2 dir = (Vector2)Player.position - (Vector2)transform.position;
+            dir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector2.right;
+            Face(dir.x);
+
+            // 第六轮反馈 #8：不染红身体，只画扇形：外框 = 真实攻击范围，内扇形随前摇长满
+            var warning = CombatWarnings.Sector(transform.position, dir, AttackRadius, AttackArc, Windup,
+                new Color(1f, 0.2f, 0.2f, 1f));
+            yield return new WaitForSeconds(Windup);
+            if (Health.IsDead) yield break;
+            if (warning != null) Destroy(warning.gameObject);
+
+            // 挥出的那一帧：内部扇形已与边框重合，按同一扇形结算伤害
+            if (InAttackSector(Player.position, dir))
+            {
+                HitPlayer(AttackDamage);
+                CombatVisuals.Slash(transform.position, dir, AttackArc, AttackRadius, new Color(1f, 0.35f, 0.3f, 0.75f));
+            }
+        }
+
+        private bool InAttackSector(Vector3 targetPos, Vector2 dir)
+        {
+            Vector2 to = (Vector2)targetPos - (Vector2)transform.position;
+            float d = to.magnitude;
+            if (d > AttackRadius) return false;
+            if (d < 0.01f) return true;
+            return Vector2.Angle(dir, to) <= AttackArc * 0.5f;
         }
     }
 
-    /// <summary>持盾：正面免伤；定期红路径提示后冲撞，未命中会摔倒 1 秒。</summary>
+    /// <summary>持盾：正面免伤；路径预警后冲撞，未命中会摔倒 1 秒。</summary>
     public class ShieldEnemy : EnemyBrain, IBlocksAttack
     {
         private float _chargeTimer = 2.5f;
         private float _stunTimer;
+
+        /// <summary>冲撞命中半径：原 1.1 × 0.9（第六轮反馈 #7）。</summary>
+        private const float ChargeHitRadius = 1.1f * 0.9f;
 
         public bool BlocksFrom(Vector2 attackerPosition)
         {
@@ -139,6 +209,7 @@ namespace Kitbash.Enemies
 
             float distance = Vector2.Distance(transform.position, Player.position);
             if (distance > 1.4f) MoveToward(Player.position, MoveSpeed * 0.8f);
+            else Strafe(MoveSpeed * 0.45f);
 
             _chargeTimer -= Time.deltaTime;
             if (_chargeTimer <= 0f)
@@ -153,10 +224,9 @@ namespace Kitbash.Enemies
             Vector2 direction = ((Vector2)Player.position - (Vector2)transform.position).normalized;
             Face(direction.x);
 
-            if (Renderer != null) Renderer.color = new Color(1f, 0.4f, 0.4f);
+            // 不再染红身体，只保留冲撞路径预警
             CombatVisuals.Telegraph(transform.position, direction, 4f, 1.4f, 0.5f, new Color(1f, 0.25f, 0.25f, 1f));
             yield return new WaitForSeconds(0.5f);
-            if (Renderer != null) Renderer.color = Color.white;
             if (Health.IsDead) yield break;
 
             bool hit = false;
@@ -165,7 +235,7 @@ namespace Kitbash.Enemies
             {
                 elapsed += Time.deltaTime;
                 transform.position += (Vector3)(direction * (9f * Time.deltaTime));
-                if (!hit && Vector2.Distance(transform.position, Player.position) <= 1.1f)
+                if (!hit && Vector2.Distance(transform.position, Player.position) <= ChargeHitRadius)
                 {
                     hit = true;
                     HitPlayer(AttackDamage);
@@ -183,10 +253,13 @@ namespace Kitbash.Enemies
         }
     }
 
-    /// <summary>投弹：保持距离，向玩家位置投放炸弹（2 秒同心圆警告后爆炸）。</summary>
+    /// <summary>投弹：保持距离，向玩家位置投放炸弹（红色圆形预警后爆炸）。</summary>
     public class BomberEnemy : EnemyBrain
     {
         private float _throwTimer = 2f;
+
+        /// <summary>炸弹爆炸半径：原 1.6 × 0.9（第六轮反馈 #7）。</summary>
+        public const float BombRadius = 1.6f * 0.9f;
 
         protected override void Tick()
         {
@@ -200,20 +273,25 @@ namespace Kitbash.Enemies
             {
                 MoveToward(Player.position, MoveSpeed);
             }
+            else
+            {
+                Strafe(MoveSpeed * 0.55f);
+            }
 
             _throwTimer -= Time.deltaTime;
             if (_throwTimer <= 0f && distance <= 7f)
             {
                 _throwTimer = 2.8f;
-                BombWarning.Spawn(Player.position, 2f, 1.6f, AttackDamage, PlayerCombat);
+                BombWarning.Spawn(Player.position, 2f, BombRadius, AttackDamage, PlayerCombat);
             }
         }
     }
 
-    /// <summary>弓箭：保持距离，红色瞄准线后射击。</summary>
+    /// <summary>弓箭：保持距离，红色瞄准线（跟踪玩家）后射击。</summary>
     public class ArcherEnemy : EnemyBrain
     {
         private float _shootTimer = 2.2f;
+        private const float Windup = 0.5f;
 
         protected override void Tick()
         {
@@ -222,6 +300,11 @@ namespace Kitbash.Enemies
             {
                 Vector2 away = ((Vector2)transform.position - (Vector2)Player.position).normalized;
                 transform.position += (Vector3)(away * (MoveSpeed * Time.deltaTime));
+            }
+            else
+            {
+                // 站得够远也绕一绕，别定在原地
+                Strafe(MoveSpeed * 0.4f);
             }
 
             _shootTimer -= Time.deltaTime;
@@ -234,14 +317,21 @@ namespace Kitbash.Enemies
 
         private IEnumerator Shoot()
         {
-            Vector2 direction = ((Vector2)Player.position - (Vector2)transform.position).normalized;
+            Vector2 direction = (Vector2)Player.position - (Vector2)transform.position;
+            if (direction.sqrMagnitude < 0.0001f) direction = Vector2.right;
+            direction.Normalize();
             Face(direction.x);
 
-            CombatVisuals.Telegraph(transform.position, direction, 6f, 1.2f, 0.5f, new Color(1f, 0.25f, 0.25f, 1f));
-            yield return new WaitForSeconds(0.5f);
+            // 第六轮反馈 #16：瞄准线跟着玩家走，出箭方向 = 瞄准线最后指的方向
+            CombatWarnings.AimLine(transform, Player, Windup, new Color(1f, 0.25f, 0.25f, 1f));
+            yield return new WaitForSeconds(Windup);
             if (Health.IsDead) yield break;
 
-            ArrowProjectile.Spawn(transform.position, direction, 9f, AttackDamage, PlayerCombat);
+            Vector2 shootDir = (Vector2)Player.position - (Vector2)transform.position;
+            if (shootDir.sqrMagnitude < 0.0001f) shootDir = direction;
+            shootDir.Normalize();
+            Face(shootDir.x);
+            ArrowProjectile.Spawn(transform.position, shootDir, 9f, AttackDamage, PlayerCombat);
         }
     }
 
@@ -251,5 +341,3 @@ namespace Kitbash.Enemies
         bool BlocksFrom(Vector2 attackerPosition);
     }
 }
-
-

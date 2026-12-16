@@ -1,7 +1,8 @@
 // InventoryUI.cs
-// 作用：背包界面——5×10 部件包、5×10 宝石包、四个装备位（各左右两格宝石槽）、点选放置与右键销毁/出售。
-// 技巧：v1.4 从 IMGUI 迁到 uGUI。交互方式保持完全一致（左键选中再点目标放置、右键弹出菜单、悬停出提示），
-//       但鼠标事件改由 UiClickTarget + EventSystem 提供；单元格一次建好，打开期间每帧只刷图标与高亮状态。
+// 作用：背包界面——6×10 部件包、6×10 宝石包、四个装备位（各左右两列共四个宝石槽）、点选放置与右键销毁/出售。
+// 第六轮（v1.13）反馈 #21/#22：底板直接使用作者自绘的 640×360 《背包UI》图（含大边框 / 格子边框 / 圆角），
+//   本脚本只负责在格子内框里居中摆 16px 图标、悬停高亮、点击区域与文字；尺寸全部按作者新布局的像素坐标写死。
+// 技巧：底板是一张整屏 Image，格子本身是透明点击层，所以不依赖九宫格也不会拉伸变形。
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -31,22 +32,28 @@ namespace Kitbash.UI
         private bool _open;
         public bool IsOpen => _open;
 
-        // ---- 布局常量（Canvas 单位，1080p 下 ×3 = 屏幕像素）----
-        private const float Cell = 21f;
-        private const float CellGap = 2f;
-        private const float SlotSize = 34f;
-        private const float SocketSize = 12f;
-        private const float PartsX = 10f, PartsY = 58f;
-        private const float GemsX = 517f;   // 640 - 10 - 113：与左侧部件包严格镜像
-        private const float EquipX = 303f, EquipY = 58f, EquipStep = 44f;
-        private const float SocketLeftX = 287f, SocketRightX = 341f;   // 距装备格 4px，左右对称
+        // ---- 布局常量（Canvas 单位 = 640×360 下的游戏像素；对照作者《背包UI》图）----
+        private const float PartsPanelX = 64f, PartsPanelY = 32f;
+        private const float GemsPanelX = 419f, GemsPanelY = 32f;
+        private const float CellOuter = 20f;      // 边框 2 + 内框 16
+        private const float CellStep = 24f;       // 外框之间留 4
+        private const float CellStart = 8f;       // 面板内第一格外框距面板左上角
+        private const float CellIconInset = 2f;   // 内框 16 在外框 20 里
+        private const float EquipX = 299f, EquipY = 37f, EquipStep = 60f;
+        private const float EquipSize = 42f;      // 边框 4 + 内框 34
+        private const float EquipIconInset = 4f;
+        private const float SocketSize = 22f;     // 边框 3 + 内框 16
+        private const float SocketIconInset = 3f;
+        private const float SocketLeftX = 269f, SocketRightX = 349f;
+        private const float SocketY1 = -5f, SocketY2 = 25f;   // 相对装备格顶端
+        private const float TooltipShiftX = 30f;  // 原 6 + 两个中文字符（2×12）= 30
 
         // ---- uGUI 视图 ----
         private class CellView
         {
-            public Image Bg;
             public Image Icon;
-            public GameObject Sel;
+            public Image Hover;
+            public Image Sel;
             public GameObject Lock;
         }
 
@@ -54,8 +61,9 @@ namespace Kitbash.UI
         private GameObject _root;
         private CellView[] _partCells;
         private CellView[] _gemCells;
-        private CellView[] _equipSlots;     // 长度 4
-        private CellView[] _socketCells;    // 长度 16（4 装备位 × 4 槽）
+        private CellView[] _equipSlots;
+        private CellView[] _socketCells;
+        private CellView _hoverView;
         private TMP_Text _stats;
         private GameObject _menuRoot;
         private TMP_Text _menuSellLabel;
@@ -103,86 +111,101 @@ namespace Kitbash.UI
             UIRoot.Stretch(rt);
             _root = rt.gameObject;
 
-            // 反馈 #11：去掉雾化/遮罩层，直接叠在场景上
-            // （原来 IMGUI 版是低分辨率噪点 + 暗罩，uGUI 版改成了半透明深色，用户反馈效果差，整层删除）
-
             // 标题
             var titleRoot = UIBuilder.Node(rt, "Title");
-            UIBuilder.PlaceTopLeft(titleRoot, 10f, 6f, 400f, 30f);
-            var title = UIBuilder.Label(titleRoot, "Text", "背包（B / Esc 关闭）", 24f, UISprites.Accent,
+            UIBuilder.PlaceTopLeft(titleRoot, 10f, 1f, 400f, 30f);
+            AddBacking(titleRoot, 28f);
+            var title = UIBuilder.Label(titleRoot, "Text", "背包（B / Esc 关闭）", 24f, UISprites.TextLight,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(title.rectTransform);
 
-            // 三个分区标题
-            AddLabel(rt, "PartsLabel", "部件背包 5 × 10", PartsX, 40f);
-            AddLabel(rt, "EquipLabel", "装备（首 / 中 / 后 / 末）", 240f, 40f);
-            AddLabel(rt, "GemsLabel", "宝石背包 5 × 10", GemsX, 40f);
+            // 作者自绘的整屏底板（大边框 6 / 单格边框 2 / 装备格 4 / 宝石槽 3，位置都在图上）
+            var bgSprite = PixelArt.LoadArt("Art/UI/InventoryBg");
+            if (bgSprite != null)
+            {
+                var bg = UIBuilder.Node(rt, "BagBg");
+                UIRoot.Stretch(bg);
+                var bgImg = bg.gameObject.AddComponent<Image>();
+                bgImg.sprite = bgSprite;
+                bgImg.color = Color.white;
+                bgImg.raycastTarget = false;
+            }
 
-            // 部件包
-            _partCells = new CellView[InventoryModel.BagWidth * InventoryModel.BagHeight];
+            // 部件包 6×10
+            _partCells = new CellView[InventoryModel.BagSize];
             for (int row = 0; row < InventoryModel.BagHeight; row++)
             {
                 for (int col = 0; col < InventoryModel.BagWidth; col++)
                 {
                     int index = row * InventoryModel.BagWidth + col;
-                    float x = PartsX + col * (Cell + CellGap);
-                    float y = PartsY + row * (Cell + CellGap);
-                    _partCells[index] = MakeCell(rt, "Part" + index, x, y, Cell, false);
+                    float x = PartsPanelX + CellStart + col * CellStep;
+                    float y = PartsPanelY + CellStart + row * CellStep;
+                    _partCells[index] = MakeCell(rt, "Part" + index, x, y, CellOuter, CellIconInset, false);
                     int captured = index;
-                    Attach(_partCells[index], (btn) => OnBagCellClicked(captured, false, btn),
-                        () => ShowTooltip(PartTextSafe(captured, false)), HideTooltip);
+                    Attach(_partCells[index],
+                        btn => OnBagCellClicked(captured, false, btn),
+                        () => ShowTooltip(PartTextSafe(captured, false), _partCells[captured]),
+                        HideTooltip);
                 }
             }
 
-            // 宝石包
-            _gemCells = new CellView[InventoryModel.BagWidth * InventoryModel.BagHeight];
+            // 宝石包 6×10
+            _gemCells = new CellView[InventoryModel.BagSize];
             for (int row = 0; row < InventoryModel.BagHeight; row++)
             {
                 for (int col = 0; col < InventoryModel.BagWidth; col++)
                 {
                     int index = row * InventoryModel.BagWidth + col;
-                    float x = GemsX + col * (Cell + CellGap);
-                    float y = PartsY + row * (Cell + CellGap);
-                    _gemCells[index] = MakeCell(rt, "Gem" + index, x, y, Cell, false);
+                    float x = GemsPanelX + CellStart + col * CellStep;
+                    float y = GemsPanelY + CellStart + row * CellStep;
+                    _gemCells[index] = MakeCell(rt, "Gem" + index, x, y, CellOuter, CellIconInset, false);
                     int captured = index;
-                    Attach(_gemCells[index], (btn) => OnBagCellClicked(captured, true, btn),
-                        () => ShowTooltip(PartTextSafe(captured, true)), HideTooltip);
+                    Attach(_gemCells[index],
+                        btn => OnBagCellClicked(captured, true, btn),
+                        () => ShowTooltip(PartTextSafe(captured, true), _gemCells[captured]),
+                        HideTooltip);
                 }
             }
 
-            // 装备位 + 左右宝石槽
+            // 装备位（内框 34）+ 左右各 2 个宝石槽（内框 16）
             _equipSlots = new CellView[4];
             _socketCells = new CellView[16];
             for (int i = 0; i < 4; i++)
             {
                 float y = EquipY + i * EquipStep;
-                _equipSlots[i] = MakeCell(rt, "Equip" + i, EquipX, y, SlotSize, false);
+                _equipSlots[i] = MakeCell(rt, "Equip" + i, EquipX, y, EquipSize, EquipIconInset, false);
                 int captured = i;
-                Attach(_equipSlots[i], (btn) => OnEquipClicked(captured, btn),
-                    () => ShowTooltip(EquipTextSafe(captured)), HideTooltip);
+                Attach(_equipSlots[i],
+                    btn => OnEquipClicked(captured, btn),
+                    () => ShowTooltip(EquipTextSafe(captured), _equipSlots[captured]),
+                    HideTooltip);
 
                 for (int s = 0; s < 4; s++)
                 {
                     float sx = s < 2 ? SocketLeftX : SocketRightX;
-                    float sy = s % 2 == 0 ? y + 3f : y + 19f;   // 两排 12px 槽在 34px 装备格里上下居中
+                    float sy = y + (s % 2 == 0 ? SocketY1 : SocketY2);
                     int si = i * 4 + s;
-                    _socketCells[si] = MakeCell(rt, "Socket" + si, sx, sy, SocketSize, true);
+                    _socketCells[si] = MakeCell(rt, "Socket" + si, sx, sy, SocketSize, SocketIconInset, true);
                     int slotIdx = i, socketIdx = s;
-                    Attach(_socketCells[si], (btn) => OnSocketClicked(slotIdx, socketIdx, btn),
-                        () => ShowTooltip(SocketTextSafe(slotIdx, socketIdx)), HideTooltip);
+                    Attach(_socketCells[si],
+                        btn => OnSocketClicked(slotIdx, socketIdx, btn),
+                        () => ShowTooltip(SocketTextSafe(slotIdx, socketIdx), _socketCells[si]),
+                        HideTooltip);
                 }
             }
 
             // 数值行
             var statsRoot = UIBuilder.Node(rt, "Stats");
-            UIBuilder.PlaceTopLeft(statsRoot, 150f, 296f, 340f, 16f);
-            _stats = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextMain,
+            UIBuilder.PlaceTopLeft(statsRoot, 150f, 292f, 340f, 16f);
+            AddBacking(statsRoot);
+            _stats = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextLight,
                 TextAlignmentOptions.Center);
             UIRoot.Stretch(_stats.rectTransform);
 
             // 操作提示
             var hintRoot = UIBuilder.Node(rt, "Hint");
-            UIBuilder.PlaceTopLeft(hintRoot, 10f, 330f, 600f, 16f);
+            UIBuilder.PlaceTopLeft(hintRoot, 10f, 334f, 600f, 16f);
+            AddBacking(hintRoot);
             var hint = UIBuilder.Label(hintRoot, "Text",
                 "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
                 12f, UISprites.TextDim, TextAlignmentOptions.Left);
@@ -194,56 +217,66 @@ namespace Kitbash.UI
             _root.SetActive(false);
         }
 
-        private static void AddLabel(Transform parent, string name, string text, float x, float y)
+        /// <summary>直接在场景上的文字后面垫一条半透明深色（亮色木地板也能看清）。</summary>
+        private static void AddBacking(Transform node, float alpha = 0.42f)
         {
-            var node = UIBuilder.Node(parent, name);
-            UIBuilder.PlaceTopLeft(node, x, y, 220f, 16f);
-            var label = UIBuilder.Label(node, "Text", text, 12f, UISprites.TextMain, TextAlignmentOptions.Left);
-            UIRoot.Stretch(label.rectTransform);
+            var back = UIBuilder.Solid(node, "Back", new Color(0f, 0f, 0f, alpha));
+            UIRoot.Stretch(back.rectTransform);
+            back.transform.SetAsFirstSibling();
         }
 
-        /// <summary>建一个格子：底色 + 图标 + 选中框 +（可选）锁图标。</summary>
-        private CellView MakeCell(Transform parent, string name, float x, float y, float size, bool isSocket)
+        /// <summary>建一个格子：透明点击层 + 居中图标 + 悬停/选中高亮（+ 可选的锁）。</summary>
+        private CellView MakeCell(Transform parent, string name, float x, float y, float outer, float iconInset, bool isSocket)
         {
             var view = new CellView();
 
-            var bg = UIBuilder.Box(parent, name, UISprites.Slot);
-            UIBuilder.PlaceTopLeft(bg.rectTransform, x, y, size, size);
-            bg.raycastTarget = true;   // 需要接收点击
-            view.Bg = bg;
+            var rt = UIBuilder.Node(parent, name);
+            UIBuilder.PlaceTopLeft(rt, x, y, outer, outer);
+            var hit = rt.gameObject.AddComponent<Image>();
+            hit.color = new Color(0f, 0f, 0f, 0f);
+            hit.raycastTarget = true;   // 点击层
 
-            // 图标
-            var iconRt = UIBuilder.Node(bg.transform, "Icon");
+            // 图标：内框区域居中（16 / 34）
+            var iconRt = UIBuilder.Node(rt, "Icon");
             iconRt.anchorMin = Vector2.zero;
             iconRt.anchorMax = Vector2.one;
-            iconRt.offsetMin = new Vector2(2f, 2f);
-            iconRt.offsetMax = new Vector2(-2f, -2f);
+            iconRt.offsetMin = new Vector2(iconInset, iconInset);
+            iconRt.offsetMax = new Vector2(-iconInset, -iconInset);
             var icon = iconRt.gameObject.AddComponent<Image>();
             icon.raycastTarget = false;
             icon.preserveAspect = true;
             view.Icon = icon;
 
+            // 悬停 / 选中：圆角高亮框（反馈 #22）
+            var hover = UIBuilder.Node(rt, "Hover");
+            UIRoot.Stretch(hover);
+            var hoverImg = hover.gameObject.AddComponent<Image>();
+            hoverImg.sprite = UISprites.RoundedHighlight(Mathf.RoundToInt(outer));
+            hoverImg.color = Color.white;
+            hoverImg.raycastTarget = false;
+            hoverImg.gameObject.SetActive(false);
+            view.Hover = hoverImg;
+
+            var sel = UIBuilder.Node(rt, "Selected");
+            UIRoot.Stretch(sel);
+            var selImg = sel.gameObject.AddComponent<Image>();
+            selImg.sprite = UISprites.RoundedHighlight(Mathf.RoundToInt(outer));
+            selImg.color = new Color(1f, 0.88f, 0.5f, 1f);
+            selImg.raycastTarget = false;
+            selImg.gameObject.SetActive(false);
+            view.Sel = selImg;
+
             // 锁（未解锁的宝石槽）
-            var lockRt = UIBuilder.Node(bg.transform, "Lock");
-            UIRoot.Stretch(lockRt);
-            lockRt.offsetMin = new Vector2(2f, 2f);
-            lockRt.offsetMax = new Vector2(-2f, -2f);
+            var lockRt = UIBuilder.Node(rt, "Lock");
+            lockRt.anchorMin = Vector2.zero;
+            lockRt.anchorMax = Vector2.one;
+            lockRt.offsetMin = new Vector2(iconInset, iconInset);
+            lockRt.offsetMax = new Vector2(-iconInset, -iconInset);
             var lockImg = lockRt.gameObject.AddComponent<Image>();
             lockImg.raycastTarget = false;
             lockImg.preserveAspect = true;
-            view.Lock = lockRt.gameObject;
-            view.Lock.SetActive(false);
-
-            // 选中框：只有边框的 9-slice，不会挡住图标
-            var selRt = UIBuilder.Node(bg.transform, "Selected");
-            UIRoot.Stretch(selRt);
-            var selImg = selRt.gameObject.AddComponent<Image>();
-            selImg.sprite = UISprites.SelectFrame;
-            selImg.type = Image.Type.Sliced;
-            selImg.pixelsPerUnitMultiplier = 1f;
-            selImg.raycastTarget = false;
-            view.Sel = selRt.gameObject;
-            view.Sel.SetActive(false);
+            view.Lock = isSocket ? lockRt.gameObject : null;
+            lockRt.gameObject.SetActive(false);   // 非宝石槽不显示锁，而且必须关掉：空 Image 会画成白块
 
             return view;
         }
@@ -251,7 +284,7 @@ namespace Kitbash.UI
         private void Attach(CellView view, System.Action<PointerEventData.InputButton> onClick,
             System.Action onHover, System.Action onExit)
         {
-            var t = view.Bg.gameObject.AddComponent<UiClickTarget>();
+            var t = view.Hover.transform.parent.gameObject.AddComponent<UiClickTarget>();
             t.OnClick = onClick;
             t.OnHoverEnter = onHover;
             t.OnHoverExit = onExit;
@@ -301,10 +334,11 @@ namespace Kitbash.UI
             tip.sizeDelta = new Vector2(180f, 16f);
             _tooltipRoot = tip.gameObject;
 
-            var bg = UIBuilder.Solid(tip, "Bg", new Color(0.05f, 0.05f, 0.07f, 0.95f));
+            // 第六轮反馈 #14：背包文本框改成浅蓝灰 + 深色字
+            var bg = UIBuilder.Solid(tip, "Bg", new Color(0.86f, 0.91f, 1.00f, 1f));
             UIRoot.Stretch(bg.rectTransform);
 
-            _tooltipText = UIBuilder.Label(tip, "Text", string.Empty, 12f, UISprites.TextMain,
+            _tooltipText = UIBuilder.Label(tip, "Text", string.Empty, 12f, UISprites.TextDark,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(_tooltipText.rectTransform);
             _tooltipText.rectTransform.offsetMin = new Vector2(3f, 0f);
@@ -408,19 +442,34 @@ namespace Kitbash.UI
             if (_menuSellLabel != null) _menuSellLabel.text = _menuIsGem ? "出售 40G" : "出售 20G";
         }
 
-        private void ShowTooltip(string text)
+        private void ShowTooltip(string text, CellView view)
         {
-            if (string.IsNullOrEmpty(text) || _tooltipRoot == null) { HideTooltip(); return; }
+            if (_hoverView != null && _hoverView.Hover != null) _hoverView.Hover.gameObject.SetActive(false);
+            _hoverView = view;
+            if (_hoverView != null && _hoverView.Hover != null) _hoverView.Hover.gameObject.SetActive(true);
+
+            if (string.IsNullOrEmpty(text) || _tooltipRoot == null) { HideTooltip(false); return; }
 
             Vector2 c = UIRoot.ScreenToCanvas(Input.mousePosition);
             var rt = (RectTransform)_tooltipRoot.transform;
-            rt.anchoredPosition = new Vector2(c.x + 6f, -c.y - 6f);
+            // 第六轮反馈 #3：文本框往右挪两个中文字符（2×12=24）→ 6 + 24 = 30
+            rt.anchoredPosition = new Vector2(c.x + TooltipShiftX, -c.y - 6f);
             _tooltipText.text = text;
             _tooltipRoot.SetActive(true);
         }
 
         private void HideTooltip()
         {
+            HideTooltip(true);
+        }
+
+        private void HideTooltip(bool hideHover)
+        {
+            if (hideHover && _hoverView != null && _hoverView.Hover != null)
+            {
+                _hoverView.Hover.gameObject.SetActive(false);
+                _hoverView = null;
+            }
             if (_tooltipRoot != null) _tooltipRoot.SetActive(false);
         }
 
@@ -434,7 +483,8 @@ namespace Kitbash.UI
             {
                 var part = Model.PartsBag[index];
                 var view = _partCells[index];
-                SetIcon(view.Icon, part != null ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 10) : null);
+                // 第六轮反馈 #21：背包图标改用 16px 武器素材
+                SetIcon(view.Icon, part != null ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16) : null);
                 SetSelected(view, _selected.Kind == SelKind.PartBag && _selected.Index == index);
             }
 
@@ -500,7 +550,7 @@ namespace Kitbash.UI
         private static void SetSelected(CellView view, bool selected)
         {
             if (view.Sel == null) return;
-            if (view.Sel.activeSelf != selected) view.Sel.SetActive(selected);
+            if (view.Sel.gameObject.activeSelf != selected) view.Sel.gameObject.SetActive(selected);
         }
 
         // ---------------- 文本 ----------------

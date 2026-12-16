@@ -1,6 +1,8 @@
 // EnemyRoom.cs
-// 作用：房间级怪物管理——玩家进入房间才激活（10.2 的“先判定、进房才行动”），以及炸弹/箭矢/Boss。
-// 技巧：怪物在层加载时就创建好但处于待机；房间触发后统一 Activate，避免全图怪物同时追玩家。
+// 作用：房间级怪物管理——玩家进入房间才激活（10.2），第六轮反馈 #4 改成「分批刷新」：
+//       一个房间同时最多 4~6 只，活着的数量 <= 4 时才把剩下的补出来，出生点离玩家至少 4 单位；
+//       炸弹预警、箭矢、Boss 也在这个文件里。
+// 技巧：怪物在层加载时就创建好但保持 SetActive(false)（不显示贴图、不跑逻辑），轮到它出场时才点亮。
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -8,49 +10,146 @@ using Kitbash.Combat;
 
 namespace Kitbash.Enemies
 {
-    /// <summary>一个怪物房间的激活器。</summary>
+    /// <summary>一个怪物房间的激活器 / 刷新器。</summary>
     public class EnemyRoom : MonoBehaviour
     {
         public Rect Rect;
         public readonly List<EnemyBrain> Enemies = new List<EnemyBrain>();
         public bool Activated;
+        public bool IsBossRoom;
 
         private Transform _player;
         private PlayerCombat _combat;
+        private readonly List<EnemyBrain> _spawned = new List<EnemyBrain>();
+        private int _spawnIndex;
+        private int _spawnCap = 4;
+        private float _spawnTimer;
 
-        public void Setup(Rect rect, List<EnemyBrain> enemies, Transform player, PlayerCombat combat)
+        /// <summary>同时存在的小怪上限（4~6，进房时随机）。</summary>
+        public int SpawnCap => _spawnCap;
+
+        /// <summary>已经出场过的小怪数量（调试/验收用）。</summary>
+        public int SpawnedCount => _spawnIndex;
+
+        public void Setup(Rect rect, List<EnemyBrain> enemies, Transform player, PlayerCombat combat,
+            bool isBossRoom = false)
         {
             Rect = rect;
             Enemies.Clear();
             Enemies.AddRange(enemies);
             _player = player;
             _combat = combat;
+            IsBossRoom = isBossRoom;
         }
 
         private void Update()
         {
-            if (Activated || _player == null || Time.timeScale == 0f) return;
-            if (!Rect.Contains(_player.position)) return;
+            if (_player == null || Time.timeScale == 0f) return;
 
-            Activated = true;
-            for (int i = 0; i < Enemies.Count; i++)
+            if (!Activated)
             {
-                var enemy = Enemies[i];
-                if (enemy == null) continue;
-                enemy.Activate(_player, _combat);
+                if (!Rect.Contains(_player.position)) return;
+                Activated = true;
 
-                // 防止贴脸生成：离玩家太近就推到 2.5 格外
-                Vector2 delta = (Vector2)enemy.transform.position - (Vector2)_player.position;
-                if (delta.magnitude < 2.5f)
+                if (IsBossRoom)
                 {
-                    Vector2 dir = delta.sqrMagnitude > 0.001f ? delta.normalized : Vector2.right;
-                    enemy.transform.position = (Vector3)((Vector2)_player.position + dir * 2.5f);
+                    // Boss 房：进房即激活（房间里只有 Boss）
+                    for (int i = 0; i < Enemies.Count; i++) SpawnOne(i, true);
+                    _spawnIndex = Enemies.Count;
+                    return;
                 }
+
+                // 第六轮反馈 #4：本房间同时上限随机 4~6 只，先出一批
+                int seed = Mathf.RoundToInt(Rect.center.x * 73856093f) ^ Mathf.RoundToInt(Rect.center.y * 19349663f);
+                _spawnCap = new System.Random(seed).Next(4, 7);
+                _spawnTimer = 0.35f;
+                Refill(true);
+                return;
             }
+
+            if (IsBossRoom) return;
+
+            // 第六轮反馈 #4：只有活着的数量 <= 4 时，才补充刷新剩下的
+            _spawnTimer -= Time.deltaTime;
+            if (_spawnTimer > 0f) return;
+            _spawnTimer = 0.35f;
+            if (AliveCount() <= 4) Refill(false);
+        }
+
+        private int AliveCount()
+        {
+            int n = 0;
+            for (int i = 0; i < _spawned.Count; i++)
+            {
+                var e = _spawned[i];
+                if (e == null) continue;
+                if (e.Health == null || !e.Health.IsDead) n++;
+            }
+            return n;
+        }
+
+        /// <summary>把还没出场的补到上限；补充档（initial=false）只在当前存活 <= 4 时补。</summary>
+        private void Refill(bool initial)
+        {
+            int alive = AliveCount();
+            while (_spawnIndex < Enemies.Count && alive < _spawnCap)
+            {
+                if (!initial && alive > 4) break;
+                SpawnOne(_spawnIndex, false);
+                _spawnIndex++;
+                alive++;
+            }
+        }
+
+        private void SpawnOne(int index, bool boss)
+        {
+            var enemy = Enemies[index];
+            if (enemy == null) return;
+
+            Vector2 pos = boss ? (Vector2)enemy.transform.position : PickSpawnPosition();
+            enemy.transform.position = pos;
+            enemy.gameObject.SetActive(true);
+            enemy.Activate(_player, _combat);
+            _spawned.Add(enemy);
+
+            if (!boss) CombatVisuals.Ring(pos, new Color(1f, 0.45f, 0.35f, 0.85f));
+        }
+
+        /// <summary>出生点：房间内随机，离玩家至少 4 单位、离已出场的小怪至少 1 单位。</summary>
+        private Vector2 PickSpawnPosition()
+        {
+            const float margin = 1.2f;
+            float xMin = Rect.xMin + margin, xMax = Rect.xMax - margin;
+            float yMin = Rect.yMin + margin, yMax = Rect.yMax - margin;
+            if (xMax <= xMin || yMax <= yMin) return Rect.center;
+
+            Vector2 playerPos = _player.position;
+            Vector2 best = Rect.center;
+            float bestDist = -1f;
+
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                Vector2 p = new Vector2(Random.Range(xMin, xMax), Random.Range(yMin, yMax));
+
+                bool crowd = false;
+                for (int i = 0; i < _spawned.Count; i++)
+                {
+                    var e = _spawned[i];
+                    if (e == null || (e.Health != null && e.Health.IsDead)) continue;
+                    if (Vector2.Distance(p, e.transform.position) < 1.0f) { crowd = true; break; }
+                }
+                if (crowd) continue;
+
+                float d = Vector2.Distance(p, playerPos);
+                if (d >= 4f) return p;
+                if (d > bestDist) { bestDist = d; best = p; }
+            }
+            // 实在找不到够远的点（房间很小）就退而求其次取离玩家最远的候选
+            return best;
         }
     }
 
-    /// <summary>炸弹落点警告：2 秒同心圆，最后一刻爆炸。</summary>
+    /// <summary>炸弹落点警告：红色圆形预警，外圈半径 = 实际爆炸半径，2 秒后爆炸。</summary>
     public class BombWarning : MonoBehaviour
     {
         private float _duration = 2f;
@@ -58,35 +157,27 @@ namespace Kitbash.Enemies
         private int _damage = 5;
         private PlayerCombat _combat;
         private float _elapsed;
-        private SpriteRenderer _sr;
 
         public static BombWarning Spawn(Vector2 position, float duration, float radius, int damage, PlayerCombat combat)
         {
             var go = new GameObject("BombWarning");
             go.transform.position = position;
 
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.RingSprite();
-            sr.color = new Color(1f, 0.3f, 0.25f, 0.8f);
-            sr.sortingOrder = 1;
-
             var warning = go.AddComponent<BombWarning>();
             warning._duration = duration;
             warning._radius = radius;
             warning._damage = damage;
             warning._combat = combat;
-            warning._sr = sr;
+
+            // 第六轮反馈 #16：圆形预警与爆炸半径完全一致（外圈 = radius），内部填充随时间长满
+            CombatWarnings.Circle(position, radius, duration, new Color(1f, 0.25f, 0.2f, 1f));
             return warning;
         }
 
         private void Update()
         {
             _elapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(_elapsed / _duration);
-            transform.localScale = Vector3.one * Mathf.Lerp(0.4f, _radius * 2f, t);
-            _sr.color = new Color(1f, 0.3f, 0.25f, Mathf.Lerp(0.4f, 0.95f, t));
-
-            if (t < 1f) return;
+            if (_elapsed < _duration) return;
 
             if (_combat != null &&
                 Vector2.Distance(transform.position, _combat.transform.position) <= _radius)
@@ -99,7 +190,7 @@ namespace Kitbash.Enemies
         }
     }
 
-    /// <summary>弓箭飞行物。</summary>
+    /// <summary>弓箭飞行物（第六轮反馈 #9：用自绘的 32×32 箭矢贴图）。</summary>
     public class ArrowProjectile : MonoBehaviour
     {
         private Vector2 _direction;
@@ -113,11 +204,10 @@ namespace Kitbash.Enemies
             var go = new GameObject("Arrow");
             go.transform.position = position;
             go.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
-            go.transform.localScale = new Vector3(0.7f, 0.15f, 1f);
 
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = PixelArt.LineSprite();
-            sr.color = new Color(1f, 0.85f, 0.5f);
+            sr.sprite = PixelArt.ArrowSprite();
+            sr.color = Color.white;
             sr.sortingOrder = 12;
 
             var arrow = go.AddComponent<ArrowProjectile>();
@@ -134,7 +224,7 @@ namespace Kitbash.Enemies
             transform.position += (Vector3)(_direction * (_speed * Time.deltaTime));
 
             if (_combat != null &&
-                Vector2.Distance(transform.position, _combat.transform.position) <= 0.45f)
+                Vector2.Distance(transform.position, _combat.transform.position) <= 0.4f)
             {
                 _combat.TakeHit(_damage);
                 Destroy(gameObject);
@@ -187,7 +277,7 @@ namespace Kitbash.Enemies
         private IEnumerator Slam()
         {
             if (Renderer != null) Renderer.color = new Color(1f, 0.3f, 0.3f);
-            CombatVisuals.Ring(transform.position, new Color(1f, 0.3f, 0.3f, 0.6f));
+            CombatWarnings.Circle(transform.position, 3f, 0.8f, new Color(1f, 0.25f, 0.25f, 1f));
             yield return new WaitForSeconds(0.8f);
             if (Renderer != null) Renderer.color = Color.white;
             if (Health.IsDead) yield break;

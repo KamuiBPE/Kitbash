@@ -1,11 +1,15 @@
 // PlayerController.cs
-// 作用：玩家的移动手感与表现——加速度/减速度、0.4 秒翻滚（全程无敌 + 贴图转一圈）、正面踏步动画。
-// 技巧：速度用 MoveTowards 逼近目标速度，起步与急停都有缓冲；翻滚期间锁定方向与速度，结束时复位旋转。
+// 作用：玩家的移动手感与表现——加速度/减速度、0.4 秒冲刺（全程无敌）。
+// 第六轮（v1.13）：
+//   #17 翻滚改成「冲刺」：冲刺期间显示对应方向的自绘冲刺贴图，结束后才恢复跑动/站立；
+//   #18 站立时播放 8 帧呼吸动画，朝向沿用上一次移动/松手时的朝向；
+//   #19 奔跑改为四向 8 帧动画，斜向移动优先按左右方向。
+// 技巧：速度用 MoveTowards 逼近目标速度，起步与急停都有缓冲；冲刺期间锁定方向与速度。
 using UnityEngine;
 
 namespace Kitbash
 {
-    /// <summary>玩家移动、翻滚与动画。</summary>
+    /// <summary>玩家移动、冲刺与四向动画。</summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public class PlayerController : MonoBehaviour
     {
@@ -17,22 +21,24 @@ namespace Kitbash
         [Tooltip("松开按键后的减速度")]
         public float deceleration = 55f;
 
-        [Header("翻滚（4.1）")]
-        [Tooltip("翻滚持续时间，全程无敌")]
+        [Header("冲刺（4.1）")]
+        [Tooltip("冲刺持续时间，全程无敌")]
         public float dodgeDuration = 0.4f;
-        [Tooltip("翻滚速度")]
+        [Tooltip("冲刺速度")]
         public float dodgeSpeed = 10f;
-        [Tooltip("可连续翻滚次数")]
+        [Tooltip("可连续冲刺次数")]
         public int maxDodgeCharges = 2;
-        [Tooltip("两次翻滚用尽后的冷却")]
+        [Tooltip("两次冲刺用尽后的冷却")]
         public float dodgeRechargeDelay = 1f;
+
+        // 朝向索引：0 左 / 1 右 / 2 上 / 3 下（和 PixelArt.PlayerRunFrame 的 dir 一致）
+        private const int DirLeft = 0, DirRight = 1, DirUp = 2, DirDown = 3;
 
         private Rigidbody2D _rb;
         private SpriteRenderer _sr;
-        /// <summary>人物贴图所在的节点：翻滚只转它，武器不跟随（反馈 #8）。</summary>
-        private Transform _visual;
-        private Sprite _idle;
-        private Sprite[] _walkFrames;
+        private Sprite[][] _runFrames;
+        private Sprite[][] _idleFrames;
+        private Sprite[] _dashFrames;
 
         private Vector2 _input;
         private Vector2 _velocity;
@@ -42,6 +48,8 @@ namespace Kitbash
         private int _charges;
         private float _rechargeTimer;
         private float _animTime;
+        private float _idleTime;
+        private int _facing = DirDown;
 
         // 自动化测试注入
         private bool _useTestInput;
@@ -50,23 +58,34 @@ namespace Kitbash
         public bool IsInvulnerable => _dodging;
         public int DodgeCharges => _charges;
         public bool IsDodging => _dodging;
+        public int Facing => _facing;
 
         private void Awake()
         {
             _rb = GetComponent<Rigidbody2D>();
             _sr = GetComponentInChildren<SpriteRenderer>();
-            _visual = _sr != null ? _sr.transform : null;
 
-            _walkFrames = new[]
+            // 第六轮反馈 #17/#18/#19：四向 8 帧奔跑 + 8 帧站立呼吸 + 四向冲刺
+            _runFrames = new Sprite[4][];
+            _idleFrames = new Sprite[4][];
+            _dashFrames = new Sprite[4];
+            for (int d = 0; d < 4; d++)
             {
-                PixelArt.PlayerFront(0),
-                PixelArt.PlayerFront(1),
-                PixelArt.PlayerFront(2),
-                PixelArt.PlayerFront(3)
-            };
-            _idle = _walkFrames[0];
-            _sr.sprite = _idle;
-            _sr.flipX = false;
+                _runFrames[d] = new Sprite[8];
+                _idleFrames[d] = new Sprite[8];
+                for (int f = 0; f < 8; f++)
+                {
+                    _runFrames[d][f] = PixelArt.PlayerRunFrame(d, f);
+                    _idleFrames[d][f] = PixelArt.PlayerIdleFrame(d, f);
+                }
+                _dashFrames[d] = PixelArt.PlayerDashSprite(d);
+            }
+
+            if (_sr != null)
+            {
+                _sr.sprite = _idleFrames[_facing][0];
+                _sr.flipX = false;
+            }
             _charges = maxDodgeCharges;
         }
 
@@ -120,21 +139,18 @@ namespace Kitbash
             if (_dodging)
             {
                 _dodgeTimer -= Time.deltaTime;
-                float t = 1f - Mathf.Clamp01(_dodgeTimer / dodgeDuration);
-                // 翻滚：只转人物贴图（Body 子节点），武器挂在根节点上因此不跟着滚动（反馈 #8）
-                if (_visual != null && _visual != transform)
+                // 第六轮反馈 #17：冲刺期间保持对应方向的冲刺贴图（不再旋转翻滚）
+                if (_sr != null)
                 {
-                    _visual.localRotation = Quaternion.Euler(0f, 0f, -360f * t);
-                }
-                else
-                {
-                    transform.rotation = Quaternion.Euler(0f, 0f, -360f * t);
+                    _sr.sprite = _dashFrames[_facing];
+                    _sr.flipX = false;
                 }
 
                 if (_dodgeTimer <= 0f)
                 {
                     _dodging = false;
-                    ResetVisualRotation();
+                    _animTime = 0f;
+                    _idleTime = 0f;
                     if (_charges <= 0) _rechargeTimer = dodgeRechargeDelay;
                 }
             }
@@ -149,37 +165,61 @@ namespace Kitbash
         {
             if (_dodging || _charges <= 0) return;
 
-            Vector2 dir = _input.sqrMagnitude > 0.01f ? _input : Vector2.right;
+            Vector2 dir = _input.sqrMagnitude > 0.01f ? _input : DirectionOf(_facing);
             _dodgeDir = dir.normalized;
             _dodging = true;
             _dodgeTimer = dodgeDuration;
             _charges--;
-            ResetVisualRotation();
-        }
-
-        /// <summary>把翻滚旋转复位（只动人物贴图节点，不碰根节点朝向）。</summary>
-        private void ResetVisualRotation()
-        {
-            if (_visual != null && _visual != transform) _visual.localRotation = Quaternion.identity;
-            transform.rotation = Quaternion.identity;
+            _facing = DirectionIndex(_dodgeDir);
+            if (_sr != null)
+            {
+                _sr.sprite = _dashFrames[_facing];
+                _sr.flipX = false;
+            }
         }
 
         private void UpdateAnimation()
         {
-            if (_dodging) return;
+            if (_sr == null) return;
+            if (_dodging) return;   // 冲刺期间不改贴图
 
             if (_input.sqrMagnitude > 0.01f)
             {
-                _animTime += Time.deltaTime * 10f;
-                int frame = Mathf.Abs(Mathf.FloorToInt(_animTime)) % 4;
-                _sr.sprite = _walkFrames[frame];
+                // 反馈 #19：移动决定朝向；斜向优先左右
+                _facing = DirectionIndex(_input);
+                _animTime += Time.deltaTime * 14f;
+                int frame = Mathf.Abs(Mathf.FloorToInt(_animTime)) % 8;
+                _sr.sprite = _runFrames[_facing][frame];
+                _idleTime = 0f;
             }
             else
             {
+                // 反馈 #18：站立呼吸，朝向沿用最后移动时的朝向
                 _animTime = 0f;
-                _sr.sprite = _idle;
+                _idleTime += Time.deltaTime * 7f;
+                int frame = Mathf.Abs(Mathf.FloorToInt(_idleTime)) % 8;
+                _sr.sprite = _idleFrames[_facing][frame];
             }
             _sr.flipX = false;
+        }
+
+        /// <summary>方向索引：斜向移动时以左右为优先（|x| >= |y| 就走左右）。</summary>
+        private static int DirectionIndex(Vector2 v)
+        {
+            if (Mathf.Abs(v.x) >= Mathf.Abs(v.y))
+                return v.x >= 0f ? DirRight : DirLeft;
+            return v.y >= 0f ? DirUp : DirDown;
+        }
+
+        private static Vector2 DirectionOf(int dir)
+        {
+            switch (dir)
+            {
+                case DirLeft: return Vector2.left;
+                case DirRight: return Vector2.right;
+                case DirUp: return Vector2.up;
+                default: return Vector2.down;
+            }
         }
 
         /// <summary>自动化测试：注入移动方向。</summary>
@@ -189,11 +229,10 @@ namespace Kitbash
             _testInput = direction;
         }
 
-        /// <summary>自动化测试：触发一次翻滚。</summary>
+        /// <summary>自动化测试：触发一次冲刺。</summary>
         public void TestDodge()
         {
             TryDodge();
         }
     }
 }
-

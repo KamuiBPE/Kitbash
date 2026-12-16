@@ -21,12 +21,12 @@ namespace Kitbash.Loot
         /// <summary>宝箱宝石数量：2/3/4 个 = 30/50/20%。</summary>
         public static readonly float[] ChestGemProbs = { 0.30f, 0.50f, 0.20f };
 
-        /// <summary>金币掉落区间（一层/二层/三层）。</summary>
+        /// <summary>金币掉落区间（一层/二层/三层）。第六轮反馈 #2：三档各 -5。</summary>
         public static readonly int[][] GoldRanges =
         {
-            new[] { 10, 20 },
-            new[] { 20, 35 },
-            new[] { 40, 60 }
+            new[] { 5, 15 },
+            new[] { 15, 30 },
+            new[] { 35, 55 }
         };
 
         public static int RollPartCount(System.Random rng) => Pick(PartCountProbs, rng);
