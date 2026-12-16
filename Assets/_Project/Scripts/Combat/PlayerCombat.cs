@@ -22,6 +22,9 @@ namespace Kitbash.Combat
         public int HealCharges { get; private set; } = 1;
         public int HealEnergy { get; private set; }
 
+        /// <summary>第七轮 #3：初始房内所有武器技能不消耗技力（只在初始房为 true，由 GameBootstrap 切换）。</summary>
+        public bool FreeSkills;
+
         public bool IsCharging { get; private set; }
         public float ChargeRatio { get; private set; }
         public bool HolyStance => Time.time < _holyStanceUntil;
@@ -263,8 +266,8 @@ namespace Kitbash.Combat
         }
 
         /// <summary>
-        /// 长枪 E（第七轮 #2）：连续 4 次朝鼠标方向的冲刺式突刺——人和武器一起向前冲，
-        /// 角色用冲刺贴图，每一下都重新读取鼠标方向；不再原地抽搐。
+        /// 长枪 E（第七轮 #2 / #4）：连续 4 次朝鼠标方向的冲刺式突刺——和冲刺同样的时长/速度，
+        /// 角色换冲刺贴图、连人带武器向前冲，每一下重新读取鼠标方向；撞墙/撞目标会停在前面。
         /// </summary>
         private IEnumerator ThrustBurst()
         {
@@ -272,22 +275,12 @@ namespace Kitbash.Combat
             for (int i = 0; i < 4; i++)
             {
                 Vector2 dir = AimDir();                 // 每一下都跟随鼠标指针
-                const float dashTime = 0.16f;
-                const float dashDist = 2.2f;
+                float dashTime = Controller != null ? Controller.dodgeDuration : 0.28f;
+                float dashDist = (Controller != null ? Controller.dodgeSpeed : 10f) * dashTime;
 
                 Vector2 start = transform.position;
-                Vector2 end = start + dir * dashDist;
-
-                // 不穿墙：沿突进方向圆投射，撞到墙就停在墙前（跳过自己）
-                var hits = Physics2D.CircleCastAll(start, 0.24f, dir, dashDist);
-                float nearest = dashDist;
-                for (int h = 0; h < hits.Length; h++)
-                {
-                    if (hits[h].collider == null || hits[h].collider.gameObject == gameObject) continue;
-                    if (hits[h].collider.isTrigger) continue;
-                    if (hits[h].distance < nearest) nearest = hits[h].distance;
-                }
-                if (nearest < dashDist) end = start + dir * Mathf.Max(0f, nearest - 0.05f);
+                Vector2 end = ClampDashEnd(start, start + dir * dashDist, dir);
+                float moved = Vector2.Distance(start, end);
 
                 if (Controller != null) Controller.PlayDashPose(dir, dashTime);   // 角色冲刺贴图
                 if (View != null) View.PlayThrust(dir, 1.2f, dashTime);            // 武器前刺
@@ -303,11 +296,28 @@ namespace Kitbash.Combat
                 if (rb != null) rb.position = end; else transform.position = end;
 
                 // 沿突刺路径结算伤害（冲刺段 + 枪尖长度）
-                HitLine(start, dir, dashDist + 1.6f, 1.4f, 0.6f, true);
-                CombatVisuals.Wave(start, dir, dashDist + 1.2f, new Color(0.8f, 0.95f, 1f, 0.75f));
+                HitLine(start, dir, moved + 1.6f, 1.4f, 0.6f, true);
+                CombatVisuals.Wave(start, dir, Mathf.Max(1.5f, moved + 1.2f), new Color(0.8f, 0.95f, 1f, 0.75f));
 
                 yield return new WaitForSeconds(0.28f / Mathf.Max(0.5f, SpeedMul));
             }
+        }
+
+        /// <summary>冲刺/戳刺位移的防穿墙夹取：沿 dir 圆投射，撞到墙或带碰撞体的目标就停在前面。</summary>
+        private Vector2 ClampDashEnd(Vector2 start, Vector2 end, Vector2 dir)
+        {
+            float dist = Vector2.Distance(start, end);
+            if (dist <= 0.01f) return end;
+            var hits = Physics2D.CircleCastAll(start, 0.24f, dir, dist);
+            float nearest = dist;
+            for (int h = 0; h < hits.Length; h++)
+            {
+                if (hits[h].collider == null || hits[h].collider.gameObject == gameObject) continue;
+                if (hits[h].collider.isTrigger) continue;
+                if (hits[h].distance < nearest) nearest = hits[h].distance;
+            }
+            if (nearest < dist) end = start + dir * Mathf.Max(0f, nearest - 0.05f);
+            return end;
         }
 
         private void AxeSlam()
@@ -327,8 +337,12 @@ namespace Kitbash.Combat
 
         private void CastQ()
         {
-            if (Tech < 10) return;
-            Tech -= 10;
+            // 第七轮 #3：初始房内练招不消耗技力
+            if (!FreeSkills)
+            {
+                if (Tech < 10) return;
+                Tech -= 10;
+            }
 
             switch (CurrentWeaponType())
             {
@@ -350,6 +364,7 @@ namespace Kitbash.Combat
         private void CastE()
         {
             int cost = (CurrentWeaponType() == WeaponType.KnightSword && Time.time < _damageBuffUntil) ? 5 : 10;
+            if (FreeSkills) cost = 0;   // 第七轮 #3：初始房内不消耗技力
             if (Tech < cost) return;
 
             switch (CurrentWeaponType())
@@ -397,24 +412,37 @@ namespace Kitbash.Combat
             }
         }
 
+        /// <summary>
+        /// 第七轮 #4：圣枪形态（E 开启）下的特殊攻击——和冲刺一样：同一套冲刺时长/速度、
+        /// 冲刺贴图 + 位移过程，朝鼠标方向冲过去并沿路戳刺命中。
+        /// </summary>
         private IEnumerator HolyDash()
         {
             Vector2 dir = AimDir();
-            var target = NearestTarget(6f);
-            if (target != null)
-            {
-                dir = ((Vector2)target.transform.position - (Vector2)transform.position).normalized;
-            }
+            float duration = Controller != null ? Controller.dodgeDuration : 0.28f;
+            float speed = Controller != null ? Controller.dodgeSpeed : 10f;
 
             Vector2 start = transform.position;
-            Vector2 end = start + dir * 2.5f;
+            Vector2 end = ClampDashEnd(start, start + dir * (speed * duration), dir);
+            float moved = Vector2.Distance(start, end);
             var rb = GetComponent<Rigidbody2D>();
-            if (rb != null) rb.position = end;
-            else transform.position = end;
 
-            HitLine(start, dir, 3.2f, 1.4f, 0.7f, true);
-            CombatVisuals.Wave(start, dir, 3f, new Color(1f, 0.9f, 0.4f, 0.9f));
-            yield return new WaitForSeconds(0.3f);
+            if (Controller != null) Controller.PlayDashPose(dir, duration);   // 冲刺贴图
+            if (View != null) View.PlayThrust(dir, 1.2f, duration);            // 武器前刺
+
+            float t = 0f;
+            while (t < duration)
+            {
+                t += Time.deltaTime;
+                Vector2 pos = Vector2.Lerp(start, end, Mathf.Clamp01(t / duration));
+                if (rb != null) rb.position = pos; else transform.position = pos;
+                yield return null;
+            }
+            if (rb != null) rb.position = end; else transform.position = end;
+
+            HitLine(start, dir, moved + 1.2f, 1.4f, 0.7f, true);
+            CombatVisuals.Wave(start, dir, Mathf.Max(1.5f, moved + 0.8f), new Color(1f, 0.9f, 0.4f, 0.85f));
+            yield return new WaitForSeconds(0.12f);
         }
 
         // ---------------- 技力 / 回血 / 受击 ----------------

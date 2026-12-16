@@ -39,6 +39,12 @@ namespace Kitbash
             Shot("01_lobby_sword");
             yield return null;
 
+            // 第七轮 #3：初始房内技能不消耗技力——放一次 E，技力应保持不变
+            int lobbyTechBefore = _boot.Combat.Tech;
+            _boot.Combat.TestSkillE();
+            yield return null;
+            Debug.Log("[AutoTest] lobby free skill tech " + lobbyTechBefore + " -> " + _boot.Combat.Tech);
+
             // 2) 武器架换成长枪
             _boot.SelectWeapon(WeaponType.Spear);
             yield return new WaitForSeconds(0.35f);

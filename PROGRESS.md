@@ -9,6 +9,14 @@
 - **构建**：`Build/Windows/Kitbash.exe`（Unity 6000.3.23f1，Windows x64）
 - **交付**：`Build/Kitbash_v1.4_win64.zip`；验收说明见 demo策划文件/Kitbash_验收说明_v1.0.docx（**未更新到 v1.4**）
 
+## v1.15（第八轮反馈，2026-12-17，共 4 条）
+
+- 删掉火把与所有相关代码/资源（`LevelBuilder.SpawnTorches`、`WarmLight`、`PixelArt.TorchSprite/GlowSprite`、`Props/torch.png`），不再有局内暖光滤镜；篝火只保留 4 帧动画（`World/LightFx.cs` 只剩 `CampfireAnim`）（#1）
+- 初始房侧厅上下墙起点 `vx` → `vx+1`，不再有门洞上下各突出一块砖（#2）
+- 初始房内所有武器技能（Q/E）不消耗技力：`PlayerCombat.FreeSkills`，`EnterLobby` 置 true、`LoadLayer` 置 false、读档回初始房也置 true（#3）
+- 圣枪形态下的特殊攻击 `HolyDash` 改成和冲刺一样的表现：同样时长/速度（直接读 `Controller.dodgeDuration/dodgeSpeed`）、冲刺贴图、逐帧位移 + 防穿墙、朝鼠标方向；`ThrustBurst` 也统一用冲刺参数（#4）
+- 构建 Succeeded errors=0；autotest 34 张；日志 `lobby free skill tech 20 -> 20`；无异常
+
 ## v1.14（第七轮反馈，2026-12-17，共 8 条）
 
 - 长枪普攻：第一、二段戳刺不再画扇形特效；**第三段改成横扫**（武器旋转同骑士剑普攻 + 扇形判定 + 白色扇形特效）（#1）

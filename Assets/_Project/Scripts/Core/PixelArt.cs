@@ -709,21 +709,6 @@ namespace Kitbash
         private static readonly System.Collections.Generic.Dictionary<string, Sprite> DynCache =
             new System.Collections.Generic.Dictionary<string, Sprite>();
 
-        /// <summary>32×32 火把（自绘），缺失回退到程序化火把。</summary>
-        public static Sprite TorchSprite()
-        {
-            var art = LoadArt("Art/Props/torch");
-            if (art != null) return art;
-
-            Color32 clear = new Color32(0, 0, 0, 0);
-            return MakeSprite(32, 32, (x, y) =>
-            {
-                if (x >= 14 && x <= 17 && y >= 2 && y <= 20) return new Color32(0x6B, 0x4A, 0x2F, 0xFF);
-                if (y >= 21 && y <= 29 && Mathf.Abs(x - 15.5f) <= (y - 20) * 0.4f) return new Color32(0xFF, 0x7A, 0x2A, 0xFF);
-                return clear;
-            }, new Vector2(0.5f, 0.5f));
-        }
-
         public static Sprite TentSprite()
         {
             var art = LoadArt("Art/Props/tent");
@@ -754,38 +739,6 @@ namespace Kitbash
             var art = LoadArt("Art/FX/arrow");
             if (art != null) return art;
             return LineSprite();
-        }
-
-        /// <summary>64×64 圆形柔光（火把/篝火的暖光滤镜）：中心最亮、边缘归零，Bilinear。</summary>
-        public static Sprite GlowSprite()
-        {
-            if (DynCache.TryGetValue("glow", out Sprite cached)) return cached;
-            const int size = 64;
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                name = "glow"
-            };
-            var px = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = x - (size - 1) * 0.5f;
-                    float dy = y - (size - 1) * 0.5f;
-                    float d = Mathf.Sqrt(dx * dx + dy * dy) / (size * 0.5f);
-                    float a = Mathf.Clamp01(1f - d);
-                    a *= a;
-                    px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
-                }
-            }
-            tex.SetPixels32(px);
-            tex.Apply(false, false);
-            Sprite sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), PPU, 0,
-                SpriteMeshType.FullRect);
-            DynCache["glow"] = sp;
-            return sp;
         }
 
         /// <summary>扇形预警贴图：64×64、半径 30px、朝 +X。outline=true 只画外弧 + 两条半径边。</summary>

@@ -72,14 +72,14 @@ namespace Kitbash.Map
             CreateCorner(root, "LobbyCorner_SE", new Vector2(xMax + 0.5f, yMin - 0.5f));
             CreateCorner(root, "LobbyCorner_SW", new Vector2(xMin - 0.5f, yMin - 0.5f));
 
-            // 初始房也来几个火把 + 暖光
-            SpawnTorches(root, xMin, yMin, xMax, yMax, 7);
 
             // 侧厅地板 + 上下右三面墙（左侧敞开，接大厅门洞）
             SpawnTiles(root, "LobbyVestibule",
                 new RectInt(vx, vy, VestibuleWidth, VestibuleHeight), false, FloorOrder);
-            BuildWallRow(root, "VestibuleTop", vx, vx + VestibuleWidth + 1, vy + VestibuleHeight, true, 0, 0);
-            BuildWallRow(root, "VestibuleBottom", vx, vx + VestibuleWidth + 1, vy - 1, true, 0, 0);
+            // 第七轮 #2：侧厅上下墙从 vx+1（大厅右墙那一列）开始，否则最左边两格会压进大厅地板，
+            // 看起来就是门洞上下各突出一块砖。
+            BuildWallRow(root, "VestibuleTop", vx + 1, vx + VestibuleWidth + 1, vy + VestibuleHeight, true, 0, 0);
+            BuildWallRow(root, "VestibuleBottom", vx + 1, vx + VestibuleWidth + 1, vy - 1, true, 0, 0);
             BuildWallCol(root, "VestibuleRight", vy - 1, vy + VestibuleHeight + 1, vx + VestibuleWidth, false, 0, 0);
 
             // 进入地牢的入口传送门
@@ -201,54 +201,6 @@ namespace Kitbash.Map
             CreateCorner(root, "Corner_" + room.Id + "_SE", new Vector2(xMax + 0.5f, yMin - 0.5f));
             CreateCorner(root, "Corner_" + room.Id + "_SW", new Vector2(xMin - 0.5f, yMin - 0.5f));
 
-            // 第六轮反馈 #13：围墙上放 2~4 个火把，带暖光滤镜
-            SpawnTorches(root, xMin, yMin, xMax, yMax, room.Id + graph.Layer * 131);
-        }
-
-        /// <summary>
-        /// 第六轮反馈 #13：在房间四面围墙上随机放 2~4 个火把（每格一个，贴在墙砖上），
-        /// 每个火把挂一个 WarmLight 暖光滤镜（范围缓慢缩放，不改亮度）。
-        /// </summary>
-        private static void SpawnTorches(Transform root, int xMin, int yMin, int xMax, int yMax, int seed)
-        {
-            var rng = new System.Random(seed * 977 + 12345);
-            int count = rng.Next(2, 5);   // 2~4 个
-
-            var candidates = new System.Collections.Generic.List<Vector2Int>();
-            for (int x = xMin + 1; x < xMax - 1; x += 2)
-            {
-                candidates.Add(new Vector2Int(x, yMax));       // 上墙
-                candidates.Add(new Vector2Int(x, yMin - 1));   // 下墙
-            }
-            for (int y = yMin + 1; y < yMax - 1; y += 2)
-            {
-                candidates.Add(new Vector2Int(xMin - 1, y));   // 左墙
-                candidates.Add(new Vector2Int(xMax, y));       // 右墙
-            }
-
-            for (int i = candidates.Count - 1; i > 0; i--)
-            {
-                int j = rng.Next(i + 1);
-                var tmp = candidates[i];
-                candidates[i] = candidates[j];
-                candidates[j] = tmp;
-            }
-
-            int placed = 0;
-            for (int i = 0; i < candidates.Count && placed < count; i++)
-            {
-                var cell = candidates[i];
-                var go = new GameObject("Torch");
-                go.transform.SetParent(root, false);
-                go.transform.position = new Vector3(cell.x + 0.5f, cell.y + 0.5f, 0f);
-
-                var sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = PixelArt.TorchSprite();
-                sr.sortingOrder = 3;
-
-                World.WarmLight.Attach(go.transform, 4.2f, 0.20f, 2.8f + placed * 0.4f);
-                placed++;
-            }
         }
 
         /// <summary>查某个方向的门宽（砖块数）；没有邻居返回 0。</summary>

@@ -457,7 +457,6 @@ namespace Kitbash
             fireSr.sprite = PixelArt.CampfireFrame(0);
             fireSr.sortingOrder = 5;
             fire.AddComponent<Kitbash.World.CampfireAnim>().Init(fireSr);
-            Kitbash.World.WarmLight.Attach(fire.transform, 4.6f, 0.24f, 3.0f);
 
             // 商人 32×32：在篝火右边
             var merchant = new GameObject("Merchant");
@@ -920,6 +919,8 @@ namespace Kitbash
             _player.transform.position = _lobbySpawn;
             _minimap.Visible = false;
             _hud.SetLobby(true);
+            // 第七轮 #3：初始房内所有武器技能不消耗技力
+            if (_combat != null) _combat.FreeSkills = true;
         }
 
         /// <summary>从初始房进入第一层。</summary>
@@ -948,6 +949,9 @@ namespace Kitbash
         private void LoadLayer()
         {
             if (_levelRoot != null) Destroy(_levelRoot.gameObject);
+
+            // 第七轮 #3：进了地牢就恢复正常的技力消耗
+            if (_combat != null) _combat.FreeSkills = false;
 
             _graph = MapGenerator.Generate(_layer, _seed, _merchantSeen, _chestSeen);
             LevelBuilder.BuiltLevel built = LevelBuilder.Build(_graph, transform);
@@ -1128,6 +1132,7 @@ namespace Kitbash
                 if (_minimap != null) _minimap.Visible = false;
                 _combat.SetWeapon(_weapon);
                 _combat.SetLayer(_layer);
+                _combat.FreeSkills = true;   // 第七轮 #3：读档回到初始房同样免技力
                 _combat.RestoreState(save.tech, save.healCharges, save.healEnergy);
                 _playerHealth.Configure(save.maxHp, true);
                 _playerHealth.SetCurrent(save.hp);
