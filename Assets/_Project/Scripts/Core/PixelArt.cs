@@ -334,6 +334,16 @@ namespace Kitbash
             }, new Vector2(0.5f, 0.5f));
         }
 
+        private static Sprite _whiteSquare;
+
+        /// <summary>32×32 纯白方块（= 1 世界单位），给远程矩形预警的线条/填充按比例拉伸用。</summary>
+        public static Sprite WhiteSquareSprite()
+        {
+            if (_whiteSquare != null) return _whiteSquare;
+            _whiteSquare = MakeSprite(32, 32, (x, y) => new Color32(255, 255, 255, 255), new Vector2(0.5f, 0.5f));
+            return _whiteSquare;
+        }
+
         private static Sprite _crescent;
 
         /// <summary>

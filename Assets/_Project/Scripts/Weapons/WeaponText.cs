@@ -40,5 +40,21 @@ namespace Kitbash.Weapons
                 default: return "精纯宝石";
             }
         }
+
+        /// <summary>第七轮 #5：宝石能提供的效果（紧跟在名字后面显示在提示框里）。</summary>
+        public static string GemEffect(GemType gem)
+        {
+            switch (gem)
+            {
+                case GemType.Attack: return "攻击+3";
+                case GemType.Defense: return "防御+10%";
+                case GemType.Health: return "生命+10";
+                case GemType.AttackSpeed: return "攻速+15%";
+                case GemType.Lifesteal: return "吸血+10%";
+                case GemType.Alchemy: return "每击杀+5金币";
+                case GemType.Chaos: return "武器类型独特的部位每个攻击+2";
+                default: return "与其它部位同类型的部位每个攻击+2";
+            }
+        }
     }
 }

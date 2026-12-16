@@ -188,13 +188,23 @@ namespace Kitbash.Combat
             yield return new WaitForSeconds(p.Windup / SpeedMul);
 
             Vector2 dir = AimDir();
-            if (View != null)
+            bool spear = CurrentWeaponType() == WeaponType.Spear;
+            // 第七轮 #1：长枪三段 = 戳刺 / 戳刺 / 横扫，只有第三段是扇形
+            bool spearSweep = spear && hits >= 3 && step == hits - 1;
+
+            if (spear && !spearSweep)
             {
-                if (CurrentWeaponType() == WeaponType.Spear) View.PlayThrust(dir, 0.9f, 0.15f);
-                else View.PlaySwing(p.NormalArc * (step % 2 == 0 ? 1f : -1f), 0.16f);
+                // 前两段：戳刺动作，不画扇形特效
+                if (View != null) View.PlayThrust(dir, 0.9f, 0.15f);
+                HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
             }
-            HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
-            CombatVisuals.Slash(transform.position, dir, p.NormalArc, p.NormalRadius, new Color(1f, 1f, 1f, 0.75f));
+            else
+            {
+                // 骑士剑普攻 / 长枪第三段横扫：武器扫过扇形 + 扇形白色特效
+                if (View != null) View.PlaySwing(p.NormalArc * (step % 2 == 0 ? 1f : -1f), 0.16f);
+                HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
+                CombatVisuals.Slash(transform.position, dir, p.NormalArc, p.NormalRadius, new Color(1f, 1f, 1f, 0.75f));
+            }
 
             // 这一段打完后开连招窗口：0.5 秒内再点就出下一段，否则下次从第一段重来
             _comboStep = (step + 1) % hits;
@@ -252,15 +262,51 @@ namespace Kitbash.Combat
             }
         }
 
+        /// <summary>
+        /// 长枪 E（第七轮 #2）：连续 4 次朝鼠标方向的冲刺式突刺——人和武器一起向前冲，
+        /// 角色用冲刺贴图，每一下都重新读取鼠标方向；不再原地抽搐。
+        /// </summary>
         private IEnumerator ThrustBurst()
         {
+            var rb = GetComponent<Rigidbody2D>();
             for (int i = 0; i < 4; i++)
             {
-                Vector2 dir = AimDir();
-                if (View != null) View.PlayThrust(dir, 1f, 0.15f);
-                HitSector(dir, 3.2f, 90f, 0.6f, true);
-                CombatVisuals.Slash(transform.position, dir, 90f, 3.2f, new Color(0.8f, 0.95f, 1f, 0.8f));
-                yield return new WaitForSeconds(0.6f / Mathf.Max(0.5f, SpeedMul));
+                Vector2 dir = AimDir();                 // 每一下都跟随鼠标指针
+                const float dashTime = 0.16f;
+                const float dashDist = 2.2f;
+
+                Vector2 start = transform.position;
+                Vector2 end = start + dir * dashDist;
+
+                // 不穿墙：沿突进方向圆投射，撞到墙就停在墙前（跳过自己）
+                var hits = Physics2D.CircleCastAll(start, 0.24f, dir, dashDist);
+                float nearest = dashDist;
+                for (int h = 0; h < hits.Length; h++)
+                {
+                    if (hits[h].collider == null || hits[h].collider.gameObject == gameObject) continue;
+                    if (hits[h].collider.isTrigger) continue;
+                    if (hits[h].distance < nearest) nearest = hits[h].distance;
+                }
+                if (nearest < dashDist) end = start + dir * Mathf.Max(0f, nearest - 0.05f);
+
+                if (Controller != null) Controller.PlayDashPose(dir, dashTime);   // 角色冲刺贴图
+                if (View != null) View.PlayThrust(dir, 1.2f, dashTime);            // 武器前刺
+
+                float t = 0f;
+                while (t < dashTime)
+                {
+                    t += Time.deltaTime;
+                    Vector2 pos = Vector2.Lerp(start, end, Mathf.Clamp01(t / dashTime));
+                    if (rb != null) rb.position = pos; else transform.position = pos;
+                    yield return null;
+                }
+                if (rb != null) rb.position = end; else transform.position = end;
+
+                // 沿突刺路径结算伤害（冲刺段 + 枪尖长度）
+                HitLine(start, dir, dashDist + 1.6f, 1.4f, 0.6f, true);
+                CombatVisuals.Wave(start, dir, dashDist + 1.2f, new Color(0.8f, 0.95f, 1f, 0.75f));
+
+                yield return new WaitForSeconds(0.28f / Mathf.Max(0.5f, SpeedMul));
             }
         }
 

@@ -17,13 +17,13 @@ namespace Kitbash
         [Tooltip("最大移动速度（单位/秒）")]
         public float moveSpeed = 5f;
         [Tooltip("起步加速度（越大越跟手）")]
-        public float acceleration = 40f;
+        public float acceleration = 60f;
         [Tooltip("松开按键后的减速度")]
-        public float deceleration = 55f;
+        public float deceleration = 80f;
 
         [Header("冲刺（4.1）")]
-        [Tooltip("冲刺持续时间，全程无敌")]
-        public float dodgeDuration = 0.4f;
+        [Tooltip("冲刺持续时间，全程无敌。第七轮 #6：0.4 → 0.28（滑行时间 -30%）")]
+        public float dodgeDuration = 0.28f;
         [Tooltip("冲刺速度")]
         public float dodgeSpeed = 10f;
         [Tooltip("可连续冲刺次数")]
@@ -49,6 +49,7 @@ namespace Kitbash
         private float _rechargeTimer;
         private float _animTime;
         private float _idleTime;
+        private float _dashPoseUntil;
         private int _facing = DirDown;
 
         // 自动化测试注入
@@ -182,6 +183,13 @@ namespace Kitbash
         {
             if (_sr == null) return;
             if (_dodging) return;   // 冲刺期间不改贴图
+            // 第七轮 #2：长枪 E 的冲刺式突刺也用冲刺贴图（不改无敌、不消耗冲刺次数）
+            if (Time.time < _dashPoseUntil)
+            {
+                _sr.sprite = _dashFrames[_facing];
+                _sr.flipX = false;
+                return;
+            }
 
             if (_input.sqrMagnitude > 0.01f)
             {
@@ -233,6 +241,21 @@ namespace Kitbash
         public void TestDodge()
         {
             TryDodge();
+        }
+
+        /// <summary>
+        /// 第七轮 #2：让角色临时摆出冲刺贴图（给长枪 E 的冲刺式突刺用）。
+        /// 不给无敌、不消耗冲刺次数，只是表现层。
+        /// </summary>
+        public void PlayDashPose(Vector2 dir, float duration)
+        {
+            _facing = DirectionIndex(dir);
+            _dashPoseUntil = Time.time + Mathf.Max(0.01f, duration);
+            if (_sr != null)
+            {
+                _sr.sprite = _dashFrames[_facing];
+                _sr.flipX = false;
+            }
         }
     }
 }

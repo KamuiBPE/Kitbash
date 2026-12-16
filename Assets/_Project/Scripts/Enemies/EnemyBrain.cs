@@ -322,8 +322,12 @@ namespace Kitbash.Enemies
             direction.Normalize();
             Face(direction.x);
 
-            // 第六轮反馈 #16：瞄准线跟着玩家走，出箭方向 = 瞄准线最后指的方向
-            CombatWarnings.AimLine(transform, Player, Windup, new Color(1f, 0.25f, 0.25f, 1f));
+            // 第七轮 #7：两条红色平行线夹住 10×1（320×32px）攻击道，中间红色滤镜逐渐变深，
+            // 到最深的同一帧射出箭矢；方向每帧跟踪玩家
+            const float AttackLength = 10f;   // 320 px
+            const float AttackWidth = 1f;     // 32 px
+            CombatWarnings.RectTrack(transform, Player, AttackLength, AttackWidth, Windup,
+                new Color(1f, 0.22f, 0.2f, 1f));
             yield return new WaitForSeconds(Windup);
             if (Health.IsDead) yield break;
 

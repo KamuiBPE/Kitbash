@@ -114,7 +114,6 @@ namespace Kitbash.UI
             // 标题
             var titleRoot = UIBuilder.Node(rt, "Title");
             UIBuilder.PlaceTopLeft(titleRoot, 10f, 1f, 400f, 30f);
-            AddBacking(titleRoot, 28f);
             var title = UIBuilder.Label(titleRoot, "Text", "背包（B / Esc 关闭）", 24f, UISprites.TextLight,
                 TextAlignmentOptions.Left);
             UIRoot.Stretch(title.rectTransform);
@@ -197,7 +196,6 @@ namespace Kitbash.UI
             // 数值行
             var statsRoot = UIBuilder.Node(rt, "Stats");
             UIBuilder.PlaceTopLeft(statsRoot, 150f, 292f, 340f, 16f);
-            AddBacking(statsRoot);
             _stats = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextLight,
                 TextAlignmentOptions.Center);
             UIRoot.Stretch(_stats.rectTransform);
@@ -205,7 +203,6 @@ namespace Kitbash.UI
             // 操作提示
             var hintRoot = UIBuilder.Node(rt, "Hint");
             UIBuilder.PlaceTopLeft(hintRoot, 10f, 334f, 600f, 16f);
-            AddBacking(hintRoot);
             var hint = UIBuilder.Label(hintRoot, "Text",
                 "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
                 12f, UISprites.TextDim, TextAlignmentOptions.Left);
@@ -217,13 +214,6 @@ namespace Kitbash.UI
             _root.SetActive(false);
         }
 
-        /// <summary>直接在场景上的文字后面垫一条半透明深色（亮色木地板也能看清）。</summary>
-        private static void AddBacking(Transform node, float alpha = 0.42f)
-        {
-            var back = UIBuilder.Solid(node, "Back", new Color(0f, 0f, 0f, alpha));
-            UIRoot.Stretch(back.rectTransform);
-            back.transform.SetAsFirstSibling();
-        }
 
         /// <summary>建一个格子：透明点击层 + 居中图标 + 悬停/选中高亮（+ 可选的锁）。</summary>
         private CellView MakeCell(Transform parent, string name, float x, float y, float outer, float iconInset, bool isSocket)
@@ -455,6 +445,10 @@ namespace Kitbash.UI
             // 第六轮反馈 #3：文本框往右挪两个中文字符（2×12=24）→ 6 + 24 = 30
             rt.anchoredPosition = new Vector2(c.x + TooltipShiftX, -c.y - 6f);
             _tooltipText.text = text;
+            // 第七轮 #5：文本框宽度跟着文字走，去掉右侧大片空白
+            _tooltipText.ForceMeshUpdate();
+            float width = Mathf.CeilToInt(_tooltipText.preferredWidth) + 8f;
+            rt.sizeDelta = new Vector2(Mathf.Max(48f, width), 16f);
             _tooltipRoot.SetActive(true);
         }
 
@@ -540,6 +534,12 @@ namespace Kitbash.UI
             else if (_menuRoot != null && _menuRoot.activeSelf) _menuRoot.SetActive(false);
         }
 
+        /// <summary>第七轮 #5：宝石名字 + 它能提供的效果（如「攻击宝石：攻击+3」）。</summary>
+        private static string GemLine(GemType gem)
+        {
+            return WeaponText.Gem(gem) + "：" + WeaponText.GemEffect(gem);
+        }
+
         private static void SetIcon(Image icon, Sprite sprite)
         {
             if (icon == null) return;
@@ -561,7 +561,7 @@ namespace Kitbash.UI
             if (isGem)
             {
                 int g = Model.GemsBag[index];
-                return g >= 0 ? WeaponText.Gem((GemType)g) : string.Empty;
+                return g >= 0 ? GemLine((GemType)g) : string.Empty;
             }
             return PartText(Model.PartsBag[index]);
         }
@@ -577,7 +577,7 @@ namespace Kitbash.UI
             if (Model == null) return string.Empty;
             var part = Model.Weapon.Get((PartSlot)slotIndex);
             if (part == null || !part.HasGem(socketIndex)) return string.Empty;
-            return WeaponText.Gem(part.GemAt(socketIndex));
+            return GemLine(part.GemAt(socketIndex));
         }
 
         private static string PartText(PartInstance part)
@@ -591,7 +591,7 @@ namespace Kitbash.UI
                 case PartSlot.Rear: stat = "防御 +" + part.StatValue + "%"; break;
                 default: stat = "攻速 +" + part.StatValue + "%"; break;
             }
-            return string.Format("{0}·{1} | {2} | 宝石槽 {3}/4",
+            return string.Format("{0}·{1}｜{2}｜宝石槽{3}/4",
                 WeaponText.Weapon(part.Weapon), WeaponText.Slot(part.Slot), stat, part.SocketCount);
         }
     }

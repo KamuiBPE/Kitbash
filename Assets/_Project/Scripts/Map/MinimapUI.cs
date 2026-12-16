@@ -188,6 +188,10 @@ namespace Kitbash.UI
                 BuildInto(_bigContent, BigW - 8f, BigH - 24f, true);
                 if (_bigTitle != null) _bigTitle.text = "第 " + Graph.Layer + " 层地图（M / Esc 关闭）";
             }
+
+            // 第七轮 #4：玩家光点永远压在地图房间/通道之上（之前被后建的房间块盖住了）
+            if (_miniDot != null) _miniDot.transform.SetAsLastSibling();
+            if (_bigDot != null) _bigDot.transform.SetAsLastSibling();
         }
 
         /// <summary>把通道/房间/符号铺进指定容器；坐标以容器左上角为原点，pad=0。</summary>

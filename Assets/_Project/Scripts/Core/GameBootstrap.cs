@@ -1306,7 +1306,7 @@ namespace Kitbash
             src.position = p + new Vector2(3f, -0.5f);
             var dst = new GameObject("AimDst").transform;
             dst.position = p + new Vector2(5.5f, 1.2f);
-            CombatWarnings.AimLine(src, dst, 2.5f, new Color(1f, 0.25f, 0.25f, 1f));
+            CombatWarnings.RectTrack(src, dst, 10f, 1f, 2.5f, new Color(1f, 0.22f, 0.2f, 1f));
         }
 
         private void BuildCameraAndLight()

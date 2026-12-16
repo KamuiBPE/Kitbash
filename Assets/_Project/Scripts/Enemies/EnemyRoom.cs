@@ -262,7 +262,14 @@ namespace Kitbash.Enemies
 
         private IEnumerator Volley()
         {
-            CombatVisuals.Ring(transform.position, new Color(0.9f, 0.4f, 0.9f, 0.9f));
+            // 第七轮 #7：Boss 弹幕同样用「两条红色平行线 + 红色滤镜」的 10×1 矩形预警
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = i * 45f;
+                Vector2 dir = Quaternion.Euler(0f, 0f, angle) * Vector2.right;
+                CombatWarnings.RectDirection(transform.position, dir, 10f, 1f, 0.4f,
+                    new Color(1f, 0.25f, 0.9f, 1f));
+            }
             yield return new WaitForSeconds(0.4f);
             if (Health.IsDead) yield break;
 

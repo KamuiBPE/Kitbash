@@ -114,6 +114,22 @@ namespace Kitbash
                 _boot.Combat.TestNormalAttack();
                 yield return new WaitForSeconds(0.6f);
 
+                // 第七轮 #1：长枪普攻三段——前两段戳刺（无扇形）、第三段横扫（扇形）
+                // 先等长枪 E 的「圣枪形态」（5 秒）结束，否则普攻会被替换成形态内的冲刺攻击
+                yield return new WaitForSeconds(5.2f);
+                _boot.Combat.SetTestAim(dummy.transform.position);
+                int sweepHp0 = dummy.Health.Current;
+                _boot.Combat.TestNormalAttack();
+                yield return new WaitForSeconds(0.3f);
+                _boot.Combat.TestNormalAttack();
+                yield return new WaitForSeconds(0.3f);
+                _boot.Combat.TestNormalAttack();
+                yield return new WaitForSeconds(0.14f);
+                Shot("08c_spear_sweep");
+                yield return null;
+                yield return new WaitForSeconds(0.4f);
+                Debug.Log("[AutoTest] spear 3-hit hp " + sweepHp0 + " -> " + dummy.Health.Current);
+
                 // 骑士剑：Q 增伤 + E 圣剑
                 _boot.SelectWeapon(WeaponType.KnightSword);
                 _boot.Combat.SetTestAim(dummy.transform.position);
