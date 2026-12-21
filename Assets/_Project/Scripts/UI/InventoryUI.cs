@@ -1,5 +1,5 @@
 // InventoryUI.cs
-// 作用：背包界面——6×10 部件包、6×10 宝石包、四个装备位（各左右两列共四个宝石槽）、点选放置与右键销毁/出售。
+// 作用：背包界面——6×10 部件包、6×10 宝石包、四个装备位（各左右两列共四个宝石槽）、点选放置与右键丢弃/出售。
 // 第六轮（v1.13）反馈 #21/#22：底板直接使用作者自绘的 640×360 《背包UI》图（含大边框 / 格子边框 / 圆角），
 //   本脚本只负责在格子内框里居中摆 16px 图标、悬停高亮、点击区域与文字；尺寸全部按作者新布局的像素坐标写死。
 // 技巧：底板是一张整屏 Image，格子本身是透明点击层，所以不依赖九宫格也不会拉伸变形。
@@ -204,7 +204,7 @@ namespace Kitbash.UI
             var hintRoot = UIBuilder.Node(rt, "Hint");
             UIBuilder.PlaceTopLeft(hintRoot, 10f, 334f, 600f, 16f);
             var hint = UIBuilder.Label(hintRoot, "Text",
-                "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
+                "点击物品选中，再点目标放置；右键背包物品可丢弃/出售；宝石槽按 6.3 顺序解锁。",
                 12f, UISprites.TextDim, TextAlignmentOptions.Left, outline: true);
             UIRoot.Stretch(hint.rectTransform);
 
@@ -300,7 +300,9 @@ namespace Kitbash.UI
             });
             _menuSellItem = sell.gameObject;
 
-            var destroy = UIBuilder.TextButton(menu, "Destroy", "销毁", 12f, out _, 48f, 14f);
+            // 字体 ArkPixel12（ark12.ttf）没有 U+6BC1「毁」的字形，直接写「销毁」会显示成方框（□）；
+            // 改用同义且字形齐全的「丢弃」，保持全套像素字体一致。详见 UIFont.cs 顶部说明。
+            var destroy = UIBuilder.TextButton(menu, "Destroy", "丢弃", 12f, out _, 48f, 14f);
             UIBuilder.PlaceTopLeft((RectTransform)destroy.transform, 4f, 20f, 48f, 14f);
             destroy.onClick.AddListener(() =>
             {

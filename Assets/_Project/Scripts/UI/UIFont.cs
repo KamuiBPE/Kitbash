@@ -2,6 +2,8 @@
 // 作用：uGUI + TMP 的像素字体入口。
 // 技巧：字体资产由 Editor/UiAssetBuilder 从 Ark Pixel 12px 的 ark12.ttf 烘焙（12px、RASTER_HINTED、动态图集），
 //       放在 Resources/UI/ArkPixel12。IMGUI 时代的 GUIStyle 辅助方法已随 OnGUI 一起移除。
+// 字形注意：ark12.ttf（Ark Pixel 12px Prop zh-Hans 2026.11.10）不含 U+6BC1「毁」（及「毀/燬/譭」），
+//       界面文案不要用「销毁」，统一写「丢弃」；新增中文文案前先确认字库有对应字形，否则 TMP 会画成 □ 方框。
 using TMPro;
 using UnityEngine;
 
