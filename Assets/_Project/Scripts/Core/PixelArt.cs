@@ -44,12 +44,14 @@ namespace Kitbash
         /// <summary>
         /// 从 Resources 加载真实像素素材；找不到时返回 null，调用方回退到程序化占位图。
         /// 结果（含 null）会被缓存，避免每帧重复查找。
+        /// warnIfMissing=false 用于「本来就用代码占位、作者尚未自绘」的可选素材（传送门/木桩/展示台等）：
+        /// 缺失时安静回退，不再往编辑器 Console 刷黄色警告；真素材一放进 Resources 就会自动生效。
         /// </summary>
-        public static Sprite LoadArt(string resourcePath)
+        public static Sprite LoadArt(string resourcePath, bool warnIfMissing = true)
         {
             if (ArtCache.TryGetValue(resourcePath, out Sprite cached)) return cached;
             Sprite sprite = Resources.Load<Sprite>(resourcePath);
-            if (sprite == null)
+            if (sprite == null && warnIfMissing)
             {
                 Debug.LogWarning("[PixelArt] 缺少素材 Resources/" + resourcePath + "，回退程序化占位图");
             }
@@ -191,7 +193,8 @@ namespace Kitbash
         /// <summary>16×16 出口传送门：青色菱形，中间一点亮光。</summary>
         public static Sprite PortalSprite()
         {
-            var art = LoadArt("Art/Props/portal");
+            // 传送门目前是代码占位（16×16 青色菱形），没有自绘 PNG 属于正常状态，缺省不报警
+            var art = LoadArt("Art/Props/portal", false);
             if (art != null) return art;
 
             Color32 clear = new Color32(0, 0, 0, 0);
@@ -465,7 +468,8 @@ namespace Kitbash
         /// <summary>32×32 练习木桩：木柱 + 草靶。</summary>
         public static Sprite DummySprite()
         {
-            var art = LoadArt("Art/Props/dummy");
+            // 练习木桩目前是代码占位（木柱 + 草靶），缺省不报警
+            var art = LoadArt("Art/Props/dummy", false);
             if (art != null) return art;
 
             Color32 clear = new Color32(0, 0, 0, 0);
@@ -531,7 +535,8 @@ namespace Kitbash
         /// <summary>32×32 商人火堆与商品台占位。</summary>
         public static Sprite CampfireSprite()
         {
-            var art = LoadArt("Art/Props/campfire");
+            // 旧的静态篝火覆盖图是可选的（正式帧是 campfire_0..3），缺省不报警
+            var art = LoadArt("Art/Props/campfire", false);
             if (art != null) return art;
 
             Color32 clear = new Color32(0, 0, 0, 0);
@@ -550,7 +555,8 @@ namespace Kitbash
         /// <summary>16×16 商店展示台。</summary>
         public static Sprite PedestalSprite()
         {
-            var art = LoadArt("Art/Props/pedestal");
+            // 商店展示台目前是代码占位（16×16 石台），缺省不报警
+            var art = LoadArt("Art/Props/pedestal", false);
             if (art != null) return art;
 
             Color32 clear = new Color32(0, 0, 0, 0);
@@ -822,5 +828,4 @@ namespace Kitbash
         }
     }
 }
-
 

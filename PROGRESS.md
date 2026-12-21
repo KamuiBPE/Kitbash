@@ -9,6 +9,12 @@
 - **构建**：`Build/Windows/Kitbash.exe`（Unity 6000.3.23f1，Windows x64）
 - **交付**：`Build/Kitbash_v1.4_win64.zip`；验收说明见 demo策划文件/Kitbash_验收说明_v1.0.docx（**未更新到 v1.4**）
 
+## v1.17（第九轮补丁，2026-12-21，清理缺素材黄色警告）
+
+- 现象：编辑器 Console / Game 视图底部出现 `[PixelArt] 缺少素材 Resources/Art/Props/portal，回退程序化占位图`；autotest 还会额外报 `dummy`、`pedestal`。这不是报错也不是缺了必需资源——`portal`（大厅/出口传送门，16×16 青色菱形）、`dummy`（练习木桩，32×32 木柱+草靶）、`pedestal`（商店展示台，16×16 石台）一直是程序化占位图，作者尚未自绘对应 PNG；`LoadArt` 把「可选覆盖素材」和「必需素材」都当成缺失来警告了。
+- 修复：`PixelArt.LoadArt(resourcePath, warnIfMissing = true)` 增加可选开关；`PortalSprite` / `DummySprite` / `PedestalSprite` 以及旧静态篝火覆盖 `CampfireSprite` 走 `warnIfMissing: false`，缺失时安静回退。真正必需的素材（地板/墙/角色/武器/宝石/敌人/Boss/自绘道具等）缺失仍会照常警告。作者以后把 `portal.png` 等放进 `Resources/Art/Props/`，无需改代码就会自动优先使用。
+- 验证：`BuildResult=Succeeded errors=0`；`-menutest` 的 Player.log `缺少素材` 计数 0；`-autotest` 36 张全部通过，Player.log `缺少素材` 计数 0、无脚本异常/警告，round9 日志与 v1.16 一致。
+
 ## v1.16（第九轮反馈，2026-12-21，共 4 条）
 
 ### #1 横扫/挥砍特效不再抢在动作前面
