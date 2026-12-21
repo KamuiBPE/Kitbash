@@ -1101,6 +1101,8 @@ namespace Kitbash
                 weapon.Parts[i] = FromPartSave(save.weapon[i]);
             }
             weapon.Recalculate();
+            // 第十轮反馈 #3：旧版本曾允许装备格跨部位互换，读档时把部件放回各自部位格
+            weapon.RestoreSlotOrder();
             _weapon = weapon;
             _weaponView.SetWeapon(_weapon);
             _inventory.ReplaceWeapon(_weapon);
@@ -1397,7 +1399,8 @@ namespace Kitbash
             go.transform.SetParent(_player.transform, false);
             // 反馈 #4：挂点必须落在整数像素上（32 PPU），否则整把武器在旋转时抖/出缝。
             // 第六轮反馈 #10：挂点往左移 6 像素 → 0.5625 - 6/32 = 0.375（12/32），y = 3/32
-            go.transform.localPosition = new Vector3(0.375f, 0.09375f, 0f);
+            // 第十轮反馈 #1：再往左 2 像素（12/32 → 10/32）、往下 3 像素（3/32 → 0/32）
+            go.transform.localPosition = new Vector3(10f / 32f, 0f, 0f);
 
             _weaponView = go.AddComponent<WeaponView>();
             _weaponView.Build();
@@ -1422,7 +1425,6 @@ namespace Kitbash
         }
     }
 }
-
 
 
 

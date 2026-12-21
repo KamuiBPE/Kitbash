@@ -210,25 +210,6 @@ namespace Kitbash
             }, new Vector2(0.5f, 0.5f));
         }
 
-        /// <summary>32×32 Boss 占位：红色恶魔轮廓，仅用于 M2 验证房间类型。</summary>
-        public static Sprite BossSprite()
-        {
-            Color32 clear = new Color32(0, 0, 0, 0);
-            Color32 body = new Color32(0xB0, 0x30, 0x2F, 0xFF);
-            Color32 dark = new Color32(0x6E, 0x1C, 0x1C, 0xFF);
-            Color32 eye = new Color32(0xFF, 0xE0, 0x60, 0xFF);
-            return MakeSprite(32, 32, (x, y) =>
-            {
-                int dx = Mathf.Abs(x - 15);
-                int dy = Mathf.Abs(y - 14);
-                if (dx + dy > 13) return clear;
-                if (dx + dy > 10) return dark;
-                if (y >= 20 && dx <= 6) return body;
-                if (y >= 17 && y <= 19 && (dx == 8 || dx == 9)) return body; // 角
-                if (y >= 16 && y <= 18 && (x == 12 || x == 19)) return eye;
-                return body;
-            }, new Vector2(0.5f, 0.5f));
-        }
         /// <summary>32×32 武器架图标：0 骑士剑、1 长枪、2 巨斧，M2 仅用于初始房展示。</summary>
         public static Sprite WeaponIcon(int type)
         {
@@ -828,4 +809,3 @@ namespace Kitbash
         }
     }
 }
-

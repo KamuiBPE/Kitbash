@@ -45,6 +45,9 @@ namespace Kitbash
             yield return null;
             Debug.Log("[AutoTest] lobby free skill tech " + lobbyTechBefore + " -> " + _boot.Combat.Tech);
 
+            // 第十轮反馈：挂点位置 / Shift 冲刺无敌帧 / HUD 黑色描边 的运行时验收（在无怪物的初始房做）
+            yield return RunRound10LobbyChecks();
+
             // 2) 武器架换成长枪
             _boot.SelectWeapon(WeaponType.Spear);
             yield return new WaitForSeconds(0.35f);
@@ -318,6 +321,10 @@ namespace Kitbash
                 // 22) 进入 Boss 房开战
                 _player.transform.position = bossRoom.Center + new Vector2(0f, -2f);
                 yield return new WaitForSeconds(0.7f);
+                // 第十轮反馈 #2：旧版 LevelBuilder 的红色菱形 BossPlaceholder 已删除，只保留现用的开源贴图 Boss
+                bool noLegacyBoss = GameObject.Find("BossPlaceholder") == null;
+                bool hasCurrentBoss = GameObject.Find("Boss") != null;
+                Debug.Log(string.Format("[AutoTest] round10 boss legacyPlaceholderGone={0} currentBossPresent={1}", noLegacyBoss, hasCurrentBoss));
                 Shot("22_boss_fight");
                 yield return null;
 
@@ -392,6 +399,52 @@ namespace Kitbash
         }
 
         /// <summary>
+        /// 第十轮反馈的初始房验收（日志前缀 [AutoTest] round10）：
+        /// 手持武器挂点是否在 (10/32, 0)、HUD 文字是否带黑色描边组件、
+        /// Shift 冲刺是否实际无敌 0.5s（位移 0.28s 结束后仍无敌，到 0.55s 才可受伤）。
+        /// </summary>
+        private IEnumerator RunRound10LobbyChecks()
+        {
+            var combat = _boot.Combat;
+            var pc = _player.GetComponent<PlayerController>();
+            var rb = _player.GetComponent<Rigidbody2D>();
+            Vector3 home = _player.transform.position;
+
+            Transform weaponTf = _player.transform.Find("Weapon");
+            Vector3 local = weaponTf != null ? weaponTf.localPosition : new Vector3(-99f, -99f, 0f);
+            bool anchorOk = Mathf.Abs(local.x - 10f / 32f) < 1e-4f && Mathf.Abs(local.y) < 1e-4f;
+            int outlineCount = Object.FindObjectsOfType<UITextOutline>().Length;
+            Debug.Log(string.Format("[AutoTest] round10 weaponAnchor local=({0:F4},{1:F4}) expected=(0.3125,0.0000) ok={2} hudTextOutlines={3}",
+                local.x, local.y, anchorOk, outlineCount));
+
+            float hp0 = combat.Health.Current;
+            float t0 = Time.time;
+            pc.TestDodge();
+            bool invulnAtStart = pc.IsInvulnerable && combat.IsInvulnerable;
+            combat.TakeHit(6f);
+            bool blockedAtStart = combat.Health.Current == hp0;
+
+            yield return new WaitForSeconds(0.3f);
+            bool stillInvulnAt030 = pc.IsInvulnerable && combat.IsInvulnerable;   // 冲刺位移 0.28s 已结束，但无敌帧还在
+            combat.TakeHit(6f);
+            bool blockedAt030 = combat.Health.Current == hp0;
+
+            yield return new WaitForSeconds(0.25f);
+            float elapsed = Time.time - t0;
+            bool expiredAt055 = !pc.IsInvulnerable && !combat.IsInvulnerable;      // 0.5s 无敌帧已过
+            combat.TakeHit(6f);
+            bool hurtAfterExpire = combat.Health.Current < hp0;
+            combat.Health.SetCurrent((int)hp0);                                     // 还原测试造成的伤害
+            yield return new WaitForSeconds(0.35f);                                // 等受击闪红/受击无敌结束
+            _player.transform.position = home;
+            if (rb != null) { rb.position = home; rb.linearVelocity = Vector2.zero; }
+
+            Debug.Log(string.Format(
+                "[AutoTest] round10 dodge aspd={0}% invulnAtStart={1} blockedAtStart={2} stillInvulnAt0.30s={3} blockedAt0.30s={4} expiredAt{5:F3}s={6} hurtAfterExpire={7}",
+                combat.AspdPercent, invulnAtStart, blockedAtStart, stillInvulnAt030, blockedAt030, elapsed, expiredAt055, hurtAfterExpire));
+        }
+
+        /// <summary>
         /// 第九轮反馈的运行时验收（不改截图编号，结果写日志前缀 [AutoTest] round9）：
         /// 1) 普攻：实测扇形特效延迟、整段 busy 时长（含 0.3s 后摇）、出招中狂点不会多打一下；
         /// 2) 点按重击用【中】部骑士剑：金扇、无巨斧裂痕；
@@ -428,6 +481,9 @@ namespace Kitbash
             yield return null;
 
             // ---------------- 1) 普攻：首=巨斧 → 360° 回旋，前后的木桩都要掉血 ----------------
+            float baseRecovery = combat.EffectiveNormalRecovery;
+            float baseChargeStart = combat.EffectiveChargeStartTime;
+            float baseChargeSpan = combat.EffectiveChargeFullSpan;
             int hpFront0 = front.Health.Current;
             int hpBack0 = back.Health.Current;
             float t0 = Time.time;
@@ -441,19 +497,38 @@ namespace Kitbash
             float fxDelay = Time.time - t0;
             bool hitFront = front.Health.Current < hpFront0;
             bool hitBack = back.Health.Current < hpBack0;
+            // 第十轮反馈 #7：命中瞬间记录闪白颜色与后方木桩受击位置（击退位移稍后结算）
+            float hitAt = Time.time;
+            bool flashWhiteAtHit = front.Renderer != null && front.Renderer.color.g > 1.5f;
+            Vector3 backAtHit = back.transform.position;
             Shot("09a_hybrid_normal_axe_ring");
 
             // 出招途中再点：TestNormalAttack 与真实左键一样受 _busy 限制，不应多出第二段
             int hpFront1 = front.Health.Current;
             int hpBack1 = back.Health.Current;
             combat.TestNormalAttack();
-            while (combat.IsBusy && Time.time - t0 < 2f) yield return null;
+            bool flashStillAt020 = false;
+            bool sampled020 = false;
+            while (combat.IsBusy && Time.time - t0 < 2f)
+            {
+                yield return null;
+                if (!sampled020 && Time.time - hitAt >= 0.2f)
+                {
+                    sampled020 = true;
+                    flashStillAt020 = front.Renderer != null && front.Renderer.color.g > 1.5f;
+                }
+            }
             float busyTotal = Time.time - t0;
             yield return new WaitForSeconds(0.12f);
             bool spamIgnored = front.Health.Current == hpFront1 && back.Health.Current == hpBack1;
+            bool flashRestoredAfter = front.Renderer != null && front.Renderer.color.g <= 1.01f;
+            float knockbackMoved = Vector3.Distance(backAtHit, back.transform.position);
             Debug.Log(string.Format(
                 "[AutoTest] round9 normal head=Axe fxDelay={0:F3}s busy={1:F3}s afterFxToReady={2:F3}s hitFront={3} hitBack={4} spamIgnored={5}",
                 fxDelay, busyTotal, busyTotal - fxDelay, hitFront, hitBack, spamIgnored));
+            Debug.Log(string.Format(
+                "[AutoTest] round10 hitFlash whiteAtHit={0} stillWhiteAt0.20s={1} restoredAfter0.30s={2} knockbackMoved={3:F3}units",
+                flashWhiteAtHit, flashStillAt020, flashRestoredAfter, knockbackMoved));
 
             // ---------------- 2) 点按重击：中=骑士剑 → 180° 金扇，不该出现巨斧的裂痕 ----------------
             int cracksBefore = CountActiveNamed("Crack");
@@ -498,6 +573,20 @@ namespace Kitbash
             Debug.Log(string.Format("[AutoTest] round9 skillQ rear=Spear aspd {0}->{1} tech {2}->{3} ok={4}",
                 aspdBefore, aspdAfter, techBeforeQ, combat.Tech, aspdAfter == aspdBefore + 40));
 
+            // 第十轮反馈 #4：攻速 100% → 140% 后，前摇/挥扫固定，只有后摇变短；蓄力门槛与蓄满跨度同步缩短
+            float fastRecovery = combat.EffectiveNormalRecovery;
+            float fastChargeStart = combat.EffectiveChargeStartTime;
+            float fastChargeSpan = combat.EffectiveChargeFullSpan;
+            float tf = Time.time;
+            combat.TestNormalAttack();
+            yield return null;
+            while (combat.IsBusy && Time.time - tf < 2f) yield return null;
+            float fastBusy = Time.time - tf;
+            Debug.Log(string.Format(
+                "[AutoTest] round10 aspd100 recovery={0:F3}s chargeStart={1:F3}s chargeSpan={2:F3}s busy={3:F3}s | aspd{4}% recovery={5:F3}s chargeStart={6:F3}s chargeSpan={7:F3}s busy={8:F3}s faster={9}",
+                baseRecovery, baseChargeStart, baseChargeSpan, busyTotal,
+                aspdAfter, fastRecovery, fastChargeStart, fastChargeSpan, fastBusy, fastBusy < busyTotal - 0.03f));
+
             // ---------------- 5) E：末=骑士剑 → 召唤圣剑（不是首部巨斧的三道裂痕） ----------------
             combat.RestoreState(combat.MaxTech, combat.HealCharges, combat.HealEnergy);
             combat.SetTestAim(frontHome);
@@ -513,6 +602,14 @@ namespace Kitbash
                 holyBefore, holySpawned, noExtraCrack));
             yield return null;
             yield return new WaitForSecondsRealtime(0.7f);
+
+            // 攻速堆到 240%（超过上限）：有效倍率应封顶 2.0，后摇 0.15s、起蓄 0.25s、蓄满跨度 0.5s
+            w.Parts[(int)PartSlot.Tip].StatValue = 100;
+            w.Recalculate();
+            Debug.Log(string.Format(
+                "[AutoTest] round10 aspdCap rawAspd={0}% mul={1:F2} recovery={2:F3}s chargeStart={3:F3}s chargeSpan={4:F3}s",
+                combat.AspdPercent, combat.EffectiveAttackSpeedMul, combat.EffectiveNormalRecovery,
+                combat.EffectiveChargeStartTime, combat.EffectiveChargeFullSpan));
 
             // 还原木桩位置、玩家位置与默认武器，后面的流程不受影响
             front.transform.position = frontHome;
@@ -559,7 +656,3 @@ namespace Kitbash
         }
     }
 }
-
-
-
-

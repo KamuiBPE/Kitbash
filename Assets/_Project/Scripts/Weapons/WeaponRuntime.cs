@@ -48,6 +48,31 @@ namespace Kitbash.Weapons
             Recalculate();
         }
 
+        /// <summary>
+        /// 第十轮反馈 #3：每个部件只能待在自己的部位格（首件→首格、中件→中格、后件→后格、末件→末格）。
+        /// 旧版本允许装备格之间任意互换，可能把错位的武器写进了存档；读档时调用这里把四个部件放回原位。
+        /// 只有「四件齐全且四个 Slot 各一个」才整理，返回是否发生了调整。
+        /// </summary>
+        public bool RestoreSlotOrder()
+        {
+            var ordered = new PartInstance[4];
+            bool changed = false;
+            for (int i = 0; i < 4; i++)
+            {
+                var part = Parts[i];
+                if (part == null) return false;
+                int own = (int)part.Slot;
+                if (own < 0 || own > 3 || ordered[own] != null) return false;
+                ordered[own] = part;
+                if (own != i) changed = true;
+            }
+            if (!changed) return false;
+
+            for (int i = 0; i < 4; i++) Parts[i] = ordered[i];
+            Recalculate();
+            return true;
+        }
+
         /// <summary>是否四个部位齐全（初始武器与正常运行都应为 true）。</summary>
         public bool IsComplete
         {

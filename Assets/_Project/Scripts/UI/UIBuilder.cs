@@ -89,9 +89,12 @@ namespace Kitbash.UI
             return img;
         }
 
-        /// <summary>像素字体文字。</summary>
+        /// <summary>
+        /// 像素字体文字。outline=true 时加 1 像素近黑描边（第十轮反馈 #6：用于直接压在明亮地图上的 HUD 文字，
+        /// 位图字体着色器不支持 SDF 描边，这里由 UITextOutline 用 8 方向黑色副本垫底实现）。
+        /// </summary>
         public static TMP_Text Label(Transform parent, string name, string text, float size, Color color,
-            TextAlignmentOptions align = TextAlignmentOptions.TopLeft)
+            TextAlignmentOptions align = TextAlignmentOptions.TopLeft, bool outline = false)
         {
             var rt = Node(parent, name);
             var tmp = rt.gameObject.AddComponent<TextMeshProUGUI>();
@@ -111,6 +114,7 @@ namespace Kitbash.UI
             // 像素字体不要额外加粗/斜体，也不要额外的字距
             tmp.fontStyle = FontStyles.Normal;
             tmp.richText = false;
+            if (outline) rt.gameObject.AddComponent<UITextOutline>().Build();
             return tmp;
         }
 

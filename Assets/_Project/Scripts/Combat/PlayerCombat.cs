@@ -29,7 +29,8 @@ namespace Kitbash.Combat
         public bool IsCharging { get; private set; }
         public float ChargeRatio { get; private set; }
         public bool HolyStance => Time.time < _holyStanceUntil;
-        public bool IsInvulnerable => Time.time < _invulnUntil || HolyStance;
+        /// <summary>受击无敌：受击后的 0.3s、圣枪形态全程，以及 Shift 冲刺赋予的无敌帧（第十轮反馈 #5：0.5s）。</summary>
+        public bool IsInvulnerable => Time.time < _invulnUntil || HolyStance || (Controller != null && Controller.IsInvulnerable);
 
         public int PanelAttack => 5 + (Weapon != null ? Weapon.BonusAttack : 0);
         public int DefensePercent => Weapon != null ? Weapon.BonusDefensePercent : 0;
@@ -40,6 +41,8 @@ namespace Kitbash.Combat
         /// <summary>是否正在普攻（含后摇）。只有普攻期间才缓存左键，重击不缓存。</summary>
         private bool _normalBusy;
         private float _chargeStart;
+        /// <summary>本次按住右键时的攻速倍率快照（蓄力过程中攻速 buff 到期也不改变本次蓄力节奏）。</summary>
+        private float _chargeAspdMul = 1f;
         private float _invulnUntil;
         private float _flashUntil;
         private float _damageBuffUntil;
@@ -55,10 +58,13 @@ namespace Kitbash.Combat
         /// <summary>最近一次在普攻出招期间按下的左键时刻（只缓存一次点击意图）。</summary>
         private float _bufferedAttackAt = -999f;
 
-        // 第九轮反馈 #2：普攻节奏（三套武器通用）
-        /// <summary>每一段普攻动作（前摇 + 挥砍/戳刺）做完后的固定后摇，单位秒。</summary>
+        // 第九轮反馈 #2 + 第十轮反馈 #4：普攻节奏（三套武器通用）
+        /// <summary>100% 攻速时每一段普攻动作（前摇 + 挥砍/戳刺）做完后的基础后摇，单位秒。实际时长 = 本值 ÷ 攻速倍率。</summary>
         public const float NormalRecovery = 0.3f;
-        /// <summary>攻速倍率上限：攻速堆得再高，前摇/挥砍也不会快过 200%。</summary>
+        /// <summary>
+        /// 攻速倍率上限 200%。第十轮反馈 #4：攻速只影响「普攻后摇」和「重击蓄力时间」——
+        /// 前摇 / 挥砍 / 戳刺 / 点按重击动作都是固定时长，不再被攻速缩短。
+        /// </summary>
         public const float MaxAttackSpeedMul = 2.0f;
         /// <summary>后摇结束前这段时间内的左键点击会被缓存，收招一结束立刻接下一段（不会让出招早于后摇）。</summary>
         public const float AttackBufferWindow = 0.25f;
@@ -68,7 +74,7 @@ namespace Kitbash.Combat
         public const float HeavySwingTime = 0.3f;
         private const float HeavyRecovery = 0.3f;
 
-        // 蓄力起止（反馈 #7）：0.5s 开始算蓄，1.5s 蓄满
+        // 蓄力起止（反馈 #7）：100% 攻速时 0.5s 开始算蓄，总计 1.5s 蓄满；第十轮反馈 #4 起整体按攻速倍率缩短
         public const float ChargeStartTime = 0.5f;
         public const float ChargeFullSpan = 1.0f;
 
@@ -76,11 +82,11 @@ namespace Kitbash.Combat
         private bool _useTestAim;
         private Vector2 _testAim;
 
-        /// <summary>当前普攻速度倍率：由面板攻速换算，并夹在 [20%, 200%] 之间（上限即反馈 #2 的攻速上限）。</summary>
+        /// <summary>当前攻速倍率：由面板攻速换算，并夹在 [20%, 200%] 之间。只用于缩短普攻后摇和重击蓄力。</summary>
         private float SpeedMul => Mathf.Clamp(AspdPercent / 100f, 0.2f, MaxAttackSpeedMul);
         private float DamageMul => Time.time < _damageBuffUntil ? 1.3f : 1f;
 
-        /// <summary>普攻模组（只由首部武器类型决定）。时间单位秒，均按 100% 攻速计，实际会除以 SpeedMul。</summary>
+        /// <summary>普攻模组（只由首部武器类型决定）。前摇/动作时长固定（秒），不随攻速变化。</summary>
         private struct NormalProfile
         {
             public int Hits;
@@ -103,6 +109,15 @@ namespace Kitbash.Combat
 
         /// <summary>当前面板攻速换算出的有效普攻倍率（已封顶，测试用）。</summary>
         public float EffectiveAttackSpeedMul => SpeedMul;
+
+        /// <summary>当前攻速下实际的一段普攻后摇时长（秒）：基础 0.3s ÷ 攻速倍率。</summary>
+        public float EffectiveNormalRecovery => NormalRecovery / SpeedMul;
+
+        /// <summary>当前攻速下重击从按下到开始蓄力（可松手放蓄力重击）的门槛时长（秒）：0.5 ÷ 攻速倍率。</summary>
+        public float EffectiveChargeStartTime => ChargeStartTime / SpeedMul;
+
+        /// <summary>当前攻速下重击从起蓄到蓄满的跨度（秒）：1.0 ÷ 攻速倍率。</summary>
+        public float EffectiveChargeFullSpan => ChargeFullSpan / SpeedMul;
 
         private void Awake()
         {
@@ -166,29 +181,33 @@ namespace Kitbash.Combat
                 else if (_normalBusy) _bufferedAttackAt = Time.time;
             }
 
-            // 右键：短按点按重击 / 长按蓄力，0.5s 起蓄、1.5s 蓄满（反馈 #6 / #7）
+            // 右键：短按点按重击 / 长按蓄力（反馈 #6 / #7）
+            // 第十轮反馈 #4：100% 攻速时 0.5s 起蓄、1.5s 蓄满；攻速越高，起蓄门槛和蓄满所需时间按同一倍率缩短
             if (Input.GetMouseButtonDown(1) && !_busy)
             {
                 IsCharging = true;
                 _chargeStart = Time.time;
+                _chargeAspdMul = Mathf.Max(0.2f, SpeedMul);
                 ChargeRatio = 0f;
             }
             if (IsCharging)
             {
                 float held = Time.time - _chargeStart;
-                ChargeRatio = Mathf.Clamp01((held - ChargeStartTime) / ChargeFullSpan);
+                float chargeStart = ChargeStartTime / _chargeAspdMul;
+                float chargeSpan = ChargeFullSpan / _chargeAspdMul;
+                ChargeRatio = Mathf.Clamp01((held - chargeStart) / chargeSpan);
 
                 if (Input.GetMouseButtonUp(1))
                 {
                     IsCharging = false;
-                    if (held < ChargeStartTime)
+                    if (held < chargeStart)
                     {
-                        // 不到 0.5 秒算点按重击
+                        // 不到起蓄门槛算点按重击（100% 攻速时门槛 0.5s）
                         StartCoroutine(HeavyTapRoutine());
                     }
                     else
                     {
-                        ChargedHeavy(Mathf.Clamp01((held - ChargeStartTime) / ChargeFullSpan));
+                        ChargedHeavy(Mathf.Clamp01((held - chargeStart) / chargeSpan));
                     }
                 }
             }
@@ -203,9 +222,10 @@ namespace Kitbash.Combat
 
         /// <summary>
         /// 打一段普攻：点一次出一段，段数在连招窗口内递增。
-        /// 第九轮反馈 #1/#2 后的节奏（三套武器通用）：
-        ///   前摇（无特效无伤害）→ 挥扫/戳刺动作 → 动作进行到一半时命中并出特效 → 把动作做完 → 固定 0.3s 后摇。
-        /// 整段期间 _busy 都为 true，鼠标点得再快也不会缩短任何一段；攻速只缩短前摇和动作，且封顶 200%。
+        /// 第九轮反馈 #1/#2 + 第十轮反馈 #4 后的节奏（三套武器通用）：
+        ///   前摇（固定，无特效无伤害）→ 挥扫/戳刺动作（固定）→ 动作过半命中并出特效 → 把动作做完
+        ///   → 后摇（基础 0.3s ÷ 攻速倍率，随攻速增加而缩短）。
+        /// 整段期间 _busy 都为 true，鼠标点得再快也不会缩短任何一段；攻速只缩短后摇与重击蓄力（封顶 200%）。
         /// 普攻模组只看【首】部，和重击/Q/E 用哪个部位无关（第九轮反馈 #3）。
         /// </summary>
         private IEnumerator NormalAttackStep()
@@ -223,14 +243,15 @@ namespace Kitbash.Combat
                 yield break;
             }
 
-            float speed = SpeedMul;
+            // 攻速快照：只用来缩短这一段的后摇；前摇、挥扫、戳刺的动画时长固定，保证特效时机永远对准动作中点
+            float recovery = NormalRecovery / SpeedMul;
             WeaponType attackType = PartWeapon(PartSlot.Head);
             NormalProfile p = GetNormalProfile(attackType);
             int hits = Mathf.Max(1, p.Hits);
             int step = Mathf.Clamp(_comboStep, 0, hits - 1);
 
             // 1) 前摇：武器还没挥出去，不出特效也不结算伤害
-            yield return new WaitForSeconds(p.Windup / speed);
+            yield return new WaitForSeconds(p.Windup);
 
             Vector2 dir = AimDir();
             // 第七轮 #1：长枪三段 = 戳刺 / 戳刺 / 上挑横扫，只有第三段是扇形
@@ -241,7 +262,7 @@ namespace Kitbash.Combat
             {
                 // 2a) 戳刺（长枪前两段）：武器从收回到伸到最前再收回，峰值在动作正中。
                 //     伤害在枪尖伸到最前时结算；按第七轮 #1 不画扇形特效，前刺的枪身本身就是表现。
-                float thrust = p.ThrustTime / speed;
+                float thrust = p.ThrustTime;
                 float thrustHalf = thrust * 0.5f;
                 if (View != null) View.PlayThrust(dir, 0.9f, thrust);
                 yield return new WaitForSeconds(thrustHalf);
@@ -252,7 +273,7 @@ namespace Kitbash.Combat
             {
                 // 2b) 横扫（骑士剑普攻 / 巨斧普攻 / 长枪第三段）：
                 //     起手只让武器转起来；挥到一半（武器正指向瞄准方向）才生成扇形并结算伤害。
-                float swing = p.SwingTime / speed;
+                float swing = p.SwingTime;
                 float swingHalf = swing * 0.5f;
                 float dirSign = step % 2 == 0 ? 1f : -1f;
                 if (View != null) View.PlaySwing(p.Arc * dirSign, swing);
@@ -264,8 +285,8 @@ namespace Kitbash.Combat
                 yield return new WaitForSeconds(swing - swingHalf);
             }
 
-            // 3) 固定后摇：这段时间 _busy 仍为 true，任何左键点击都不会立刻开下一段
-            yield return new WaitForSeconds(NormalRecovery);
+            // 3) 后摇（随攻速缩短）：这段时间 _busy 仍为 true，任何左键点击都不会立刻开下一段
+            yield return new WaitForSeconds(recovery);
 
             // 4) 收招结束才推进连招段数并开窗口（从玩家真正能再次出手时开始计时，不会被 0.3s 后摇吃掉）
             _comboStep = (step + 1) % hits;
@@ -389,7 +410,8 @@ namespace Kitbash.Combat
                 HitLine(start, dir, moved + 1.6f, 1.4f, 0.6f, true);
                 CombatVisuals.Wave(start, dir, Mathf.Max(1.5f, moved + 1.2f), new Color(0.8f, 0.95f, 1f, 0.75f));
 
-                yield return new WaitForSeconds(0.28f / Mathf.Max(0.5f, SpeedMul));
+                // 第十轮反馈 #4：攻速只作用于普攻后摇与重击蓄力，不再改变连刺之间的节奏
+                yield return new WaitForSeconds(0.28f);
             }
         }
 
@@ -662,8 +684,11 @@ namespace Kitbash.Combat
             }
         }
 
-        /// <summary>击退距离：反馈 #9 给的「6 个像素格」= 6 / 32 = 0.1875 世界单位。觉得太轻改这里。</summary>
-        private const float KnockbackDistance = 6f / 32f;
+        /// <summary>
+        /// 击退距离：反馈 #9 给的「6 个像素格」= 6 / 32 = 0.1875 世界单位；
+        /// 第十轮反馈 #7：改为原来的 1.6 倍 = 9.6 / 32 = 0.3 世界单位。觉得太轻/太重改这里。
+        /// </summary>
+        public const float KnockbackDistance = 6f / 32f * 1.6f;
 
         /// <summary>月牙剑气射程（像素）。反馈 #7 指定 160 像素，第五轮反馈 #1 改成两倍 = 320。</summary>
         public const float CrescentRangePixels = 320f;

@@ -115,7 +115,7 @@ namespace Kitbash.UI
             var titleRoot = UIBuilder.Node(rt, "Title");
             UIBuilder.PlaceTopLeft(titleRoot, 10f, 1f, 400f, 30f);
             var title = UIBuilder.Label(titleRoot, "Text", "背包（B / Esc 关闭）", 24f, UISprites.TextLight,
-                TextAlignmentOptions.Left);
+                TextAlignmentOptions.Left, outline: true);
             UIRoot.Stretch(title.rectTransform);
 
             // 作者自绘的整屏底板（大边框 6 / 单格边框 2 / 装备格 4 / 宝石槽 3，位置都在图上）
@@ -197,7 +197,7 @@ namespace Kitbash.UI
             var statsRoot = UIBuilder.Node(rt, "Stats");
             UIBuilder.PlaceTopLeft(statsRoot, 150f, 292f, 340f, 16f);
             _stats = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextLight,
-                TextAlignmentOptions.Center);
+                TextAlignmentOptions.Center, outline: true);
             UIRoot.Stretch(_stats.rectTransform);
 
             // 操作提示
@@ -205,7 +205,7 @@ namespace Kitbash.UI
             UIBuilder.PlaceTopLeft(hintRoot, 10f, 334f, 600f, 16f);
             var hint = UIBuilder.Label(hintRoot, "Text",
                 "点击物品选中，再点目标放置；右键背包物品可销毁/出售；宝石槽按 6.3 顺序解锁。",
-                12f, UISprites.TextDim, TextAlignmentOptions.Left);
+                12f, UISprites.TextDim, TextAlignmentOptions.Left, outline: true);
             UIRoot.Stretch(hint.rectTransform);
 
             BuildContextMenu(rt);
@@ -390,8 +390,17 @@ namespace Kitbash.UI
             }
             else if (_selected.Kind == SelKind.Equip)
             {
-                Model.SwapEquipped(_selected.Slot, slot);
-                _selected = default;
+                // 第十轮反馈 #3：装备格只认自己的部位——首件只能进首格、中件只能进中格、后件只能进后格、末件只能进末格。
+                // 已经装在身上的部件不能和别的装备格互换；点同一格 = 取消选中，点别的格 = 操作被拒绝并保留原选中。
+                if (_selected.Slot == slot)
+                {
+                    _selected = default;
+                }
+                else if (Model.SwapEquipped(_selected.Slot, slot))
+                {
+                    // 只有旧存档把两件放反时才会走到这里：交换即复位
+                    _selected = default;
+                }
             }
             else
             {

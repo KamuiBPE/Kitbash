@@ -22,8 +22,12 @@ namespace Kitbash
         public float deceleration = 80f;
 
         [Header("冲刺（4.1）")]
-        [Tooltip("冲刺持续时间，全程无敌。第七轮 #6：0.4 → 0.28（滑行时间 -30%）")]
+        /// <summary>第十轮反馈 #5：Shift 冲刺无敌帧固定为 0.5s（此前实际没有接入受击判定）。</summary>
+        public const float DodgeInvincibleDuration = 0.5f;
+        [Tooltip("冲刺位移持续时间。第七轮 #6：0.4 → 0.28（滑行时间 -30%）")]
         public float dodgeDuration = 0.28f;
+        [Tooltip("Shift 冲刺赋予的无敌帧时长（秒）。第十轮反馈 #5：原实现没有把冲刺接入受击判定（实际无无敌），现设为 0.5s，可持续到冲刺动作结束后 0.22s")]
+        public float dodgeInvincibleDuration = DodgeInvincibleDuration;
         [Tooltip("冲刺速度")]
         public float dodgeSpeed = 10f;
         [Tooltip("可连续冲刺次数")]
@@ -45,6 +49,8 @@ namespace Kitbash
         private bool _dodging;
         private float _dodgeTimer;
         private Vector2 _dodgeDir;
+        /// <summary>Shift 冲刺无敌帧的截止时刻。TryDodge 成功时写入；只对真正的冲刺生效，PlayDashPose（技能贴图）不碰它。</summary>
+        private float _dodgeInvulnUntil;
         private int _charges;
         private float _rechargeTimer;
         private float _animTime;
@@ -56,7 +62,8 @@ namespace Kitbash
         private bool _useTestInput;
         private Vector2 _testInput;
 
-        public bool IsInvulnerable => _dodging;
+        /// <summary>当前是否处于 Shift 冲刺赋予的无敌帧内（0.5s，比 0.28s 的冲刺位移更长）。</summary>
+        public bool IsInvulnerable => Time.time < _dodgeInvulnUntil;
         public int DodgeCharges => _charges;
         public bool IsDodging => _dodging;
         public int Facing => _facing;
@@ -170,6 +177,7 @@ namespace Kitbash
             _dodgeDir = dir.normalized;
             _dodging = true;
             _dodgeTimer = dodgeDuration;
+            _dodgeInvulnUntil = Time.time + dodgeInvincibleDuration;
             _charges--;
             _facing = DirectionIndex(_dodgeDir);
             if (_sr != null)

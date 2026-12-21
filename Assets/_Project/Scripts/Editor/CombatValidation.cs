@@ -97,6 +97,36 @@ namespace Kitbash.EditorTools
             // 正方形角落 (2.4, 2.4) 距圆心 3.394 > 3.2：圆外，证明不是矩形范围
             if (DamageMath.InCircle(landing, holyRadius, landing + new Vector2(2.4f, 2.4f))) failures++;
 
+            // ---------------- 第十轮反馈 #4：攻速只缩短普攻后摇与重击蓄力 ----------------
+            if (Mathf.Abs(PlayerCombat.ChargeStartTime - 0.5f) > 1e-5f || Mathf.Abs(PlayerCombat.ChargeFullSpan - 1.0f) > 1e-5f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 100% 攻速下重击蓄力应为 0.5s 起蓄 / 1.0s 蓄满");
+            }
+            // 攻速 140%：后摇 0.3/1.4，起蓄门槛 0.5/1.4，蓄满跨度 1.0/1.4
+            if (Mathf.Abs(PlayerCombat.NormalRecovery / 1.4f - 0.2142857f) > 1e-4f) failures++;
+            if (Mathf.Abs(PlayerCombat.ChargeFullSpan / 1.4f - 0.7142857f) > 1e-4f) failures++;
+
+            // ---------------- 第十轮反馈 #5：Shift 冲刺无敌帧（原先未接入，现设为 0.5s） ----------------
+            if (Mathf.Abs(Kitbash.PlayerController.DodgeInvincibleDuration - 0.5f) > 1e-5f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] Shift 冲刺无敌帧应为 0.5s，实际 " + Kitbash.PlayerController.DodgeInvincibleDuration);
+            }
+
+            // ---------------- 第十轮反馈 #7：受击闪白 0.1→0.3s，击退距离 ×1.6 ----------------
+            if (Mathf.Abs(CombatTarget.FlashDuration - 0.3f) > 1e-5f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 怪物受击闪白应为 0.3s，实际 " + CombatTarget.FlashDuration);
+            }
+            const float oldKnockback = 6f / 32f;
+            if (Mathf.Abs(PlayerCombat.KnockbackDistance - oldKnockback * 1.6f) > 1e-5f || Mathf.Abs(PlayerCombat.KnockbackDistance - 0.3f) > 1e-5f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 击退距离应为原 6px 的 1.6 倍 = 0.3 单位，实际 " + PlayerCombat.KnockbackDistance);
+            }
+
             Debug.Log("[CombatValidation] 完成，失败 " + failures + " 项");
             EditorApplication.Exit(failures == 0 ? 0 : 1);
         }

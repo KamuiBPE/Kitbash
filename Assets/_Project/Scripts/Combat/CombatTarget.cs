@@ -43,8 +43,8 @@ namespace Kitbash.Combat
             }
         }
 
-        /// <summary>闪白持续时长。</summary>
-        private const float FlashDuration = 0.1f;
+        /// <summary>闪白持续时长。第十轮反馈 #7：原 0.1s → 延长 0.2s = 0.3s。</summary>
+        public const float FlashDuration = 0.3f;
 
         /// <summary>施加击退：direction 为从攻击者指向自己的方向。</summary>
         public void ApplyKnockback(Vector2 direction, float distance, float duration = 0.12f)

@@ -1,5 +1,5 @@
 // LevelBuilder.cs
-// 作用：把 RoomGraph 变成场景——房间地板、带门洞的墙体、通道、出口传送门、Boss 占位。
+// 作用：把 RoomGraph 变成场景——房间地板、带门洞的墙体、通道、出口传送门。
 // 技巧（v1.5 重写）：地图**逐格铺砖**而不是用 SpriteDrawMode.Tiled 拉伸。
 //   1 块砖 = 32px = 1 世界单位，所有地板/墙体都按整数格子摆放（格心在 x+0.5），
 //   所以不会出现砖块被裁切、半块砖、两格之间对不齐的情况（反馈 #10）。
@@ -155,18 +155,6 @@ namespace Kitbash.Map
                 portalSr.sprite = PixelArt.PortalSprite();
                 portalSr.sortingOrder = 2;
                 portal = portalGo.transform;
-            }
-
-            // 第三层 Boss 占位
-            if (graph.BossId >= 0)
-            {
-                var boss = new GameObject("BossPlaceholder");
-                boss.transform.SetParent(root, false);
-                boss.transform.position = graph.Get(graph.BossId).Center;
-                boss.transform.localScale = Vector3.one * 2f;
-                var bossSr = boss.AddComponent<SpriteRenderer>();
-                bossSr.sprite = PixelArt.BossSprite();
-                bossSr.sortingOrder = 8;
             }
 
             // portal 在第三层为 null（没有出口），这里不能再写 portal.transform，否则空引用

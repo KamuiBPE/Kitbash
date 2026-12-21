@@ -101,34 +101,34 @@ namespace Kitbash
             var statsRoot = UIBuilder.Node(_hudRoot, "WeaponStats");
             UIBuilder.PlaceTopLeft(statsRoot, 5f, 63f, 320f, 16f);
             _weaponLabel = UIBuilder.Label(statsRoot, "Text", string.Empty, 12f, UISprites.TextMain,
-                TextAlignmentOptions.Left);
+                TextAlignmentOptions.Left, outline: true);
             UIRoot.Stretch(_weaponLabel.rectTransform);
 
             // 初始房操作提示
             var lobbyRoot = UIBuilder.Node(_hudRoot, "LobbyHint");
             UIBuilder.PlaceTopLeft(lobbyRoot, 5f, 81f, 500f, 16f);
             _lobbyLabel = UIBuilder.Label(lobbyRoot, "Text",
-                "初始房：WASD 移动，F 选择武器 / 进入地牢", 12f, UISprites.TextMain, TextAlignmentOptions.Left);
+                "初始房：WASD 移动，F 选择武器 / 进入地牢", 12f, UISprites.TextMain, TextAlignmentOptions.Left, outline: true);
             UIRoot.Stretch(_lobbyLabel.rectTransform);
 
             // 右上：层数与金币（小地图下方）
             var infoRoot = UIBuilder.Node(_hudRoot, "LayerInfo");
             UIBuilder.PlaceTopRight(infoRoot, 96f, 62f, 110f, 16f);
             _infoLabel = UIBuilder.Label(infoRoot, "Text", string.Empty, 12f, UISprites.Accent,
-                TextAlignmentOptions.Right);
+                TextAlignmentOptions.Right, outline: true);
             UIRoot.Stretch(_infoLabel.rectTransform);
 
             var goldRoot = UIBuilder.Node(_hudRoot, "GoldInfo");
             UIBuilder.PlaceTopRight(goldRoot, 96f, 80f, 110f, 16f);
             _goldLabel = UIBuilder.Label(goldRoot, "Text", "金币 0", 12f, UISprites.Accent,
-                TextAlignmentOptions.Right);
+                TextAlignmentOptions.Right, outline: true);
             UIRoot.Stretch(_goldLabel.rectTransform);
 
             // 交互提示（底部居中）
             var promptRoot = UIBuilder.Node(_hudRoot, "Prompt");
             UIBuilder.PlaceBottomCenter(promptRoot, 34f, 470f, 28f);
             _promptLabel = UIBuilder.Label(promptRoot, "Text", string.Empty, 12f, new Color(1f, 0.9f, 0.4f),
-                TextAlignmentOptions.Center);
+                TextAlignmentOptions.Center, outline: true);
             UIRoot.Stretch(_promptLabel.rectTransform);
 
             // Boss 血条（顶部居中）
@@ -147,7 +147,7 @@ namespace Kitbash
             _bossFill.fillMethod = Image.FillMethod.Horizontal;
             _bossFill.fillOrigin = (int)Image.OriginHorizontal.Left;
             _bossText = UIBuilder.Label(bossRoot, "Text", string.Empty, 12f, Color.white,
-                TextAlignmentOptions.Center);
+                TextAlignmentOptions.Center, outline: true);
             UIRoot.Stretch(_bossText.rectTransform);
             _bossRoot.SetActive(false);
 
@@ -178,7 +178,7 @@ namespace Kitbash
             dyingRoot.sizeDelta = new Vector2(300f, 34f);
             _dyingRoot = dyingRoot.gameObject;
             var dyingText = UIBuilder.Label(dyingRoot, "Text", "你已倒下", 24f, new Color(0.95f, 0.2f, 0.2f),
-                TextAlignmentOptions.Center);
+                TextAlignmentOptions.Center, outline: true);
             UIRoot.Stretch(dyingText.rectTransform);
             _dyingRoot.SetActive(false);
         }
@@ -204,7 +204,7 @@ namespace Kitbash
             fill.fillMethod = Image.FillMethod.Horizontal;
             fill.fillOrigin = (int)Image.OriginHorizontal.Left;
 
-            label = UIBuilder.Label(root, "Text", string.Empty, 12f, Color.white, TextAlignmentOptions.Center);
+            label = UIBuilder.Label(root, "Text", string.Empty, 12f, Color.white, TextAlignmentOptions.Center, outline: true);
             UIRoot.Stretch(label.rectTransform);
             return fill;
         }

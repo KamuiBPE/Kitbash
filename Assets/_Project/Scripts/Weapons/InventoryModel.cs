@@ -91,12 +91,19 @@ namespace Kitbash.Weapons
             return true;
         }
 
-        /// <summary>两个装备部位互换（保持四部位非空）。</summary>
+        /// <summary>
+        /// 两个装备部位互换（保持四部位非空）。
+        /// 第十轮反馈 #3：装备格不是自由摆放的背包——首件只能进首格、中件只能进中格、后件只能进后格、末件只能进末格，
+        /// 所以正常数据下不同部位之间一律拒绝互换。仅当旧存档已经把两件放反时，才允许这次交换把两者换回各自的位置。
+        /// </summary>
         public bool SwapEquipped(PartSlot a, PartSlot b)
         {
             if (a == b) return false;
             var pa = Weapon.Parts[(int)a];
             var pb = Weapon.Parts[(int)b];
+            if (pa == null || pb == null) return false;
+            // 交换后必须各自回到自己的部位格，否则拒绝（正常武器 a≠b 时必然不满足 → 不允许跨部位互换）
+            if (pa.Slot != b || pb.Slot != a) return false;
             Weapon.Parts[(int)a] = pb;
             Weapon.Parts[(int)b] = pa;
             Weapon.Recalculate();

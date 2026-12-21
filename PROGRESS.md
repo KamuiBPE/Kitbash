@@ -9,6 +9,60 @@
 - **构建**：`Build/Windows/Kitbash.exe`（Unity 6000.3.23f1，Windows x64）
 - **交付**：`Build/Kitbash_v1.4_win64.zip`；验收说明见 demo策划文件/Kitbash_验收说明_v1.0.docx（**未更新到 v1.4**）
 
+## v1.18（第十轮反馈，2026-12-21，共 7 条）
+
+### #1 手持武器挂点更贴近角色
+
+- `GameBootstrap.SetupWeapon`：挂点 `(12/32, 3/32)` → `(10/32, 0)`，即**往左 2 个像素、往下 3 个像素**，仍落在 32 PPU 整数像素网格上（`WeaponView._basePosition` 自动跟随，旋转抖动不出缝）。
+- 实测日志：`round10 weaponAnchor local=(0.3125,0.0000) expected=(0.3125,0.0000) ok=True`。
+
+### #2 清理遗留的菱形 Boss 占位（现用开源 Boss 不动）
+
+- 遗留品来源：`LevelBuilder.BuildLevel` 里旧的 `if (graph.BossId >= 0)` 段会在 Boss 房中心额外生成一个名为 `BossPlaceholder`、放大 2 倍的 `PixelArt.BossSprite()`（M2 时代自绘的红色菱形恶魔占位）；真正的 Boss 是 `GameBootstrap.CreateBoss → PixelArt.BossSpriteBig()` 读取 `Resources/Art/Boss/boss.png`（DCSS CC0 开源图，64×96），两套同时存在，所以游戏里能看到重叠的菱形旧图。
+- 删除：`LevelBuilder` 的 `BossPlaceholder` 生成块；`PixelArt.BossSprite()`（旧 32×32 自绘红色菱形，删除后全工程无引用）；`LevelBuilder.cs` 文件头注释同步去掉“Boss 占位”。
+- **未动**：`Resources/Art/Boss/boss.png` 及 `.meta`、`Tools/dcss_source/boss.png`、`PixelArt.BossSpriteBig()`（含其缺失时的红黑兜底）、`GameBootstrap.CreateBoss/OnBossDefeated/UpdateBossBar`、`EnemyRoom.BossBrain`、`BossHealth` 与所有 Boss 战逻辑。
+- 实测日志：`round10 boss legacyPlaceholderGone=True currentBossPresent=True`；`22_boss_fight` 截图只剩开源 Boss。
+
+### #3 装备格只能装自己部位的部件
+
+- `InventoryModel.SwapEquipped(a,b)`：先校验交换后两件都能回到自己 `PartInstance.Slot` 对应的格子，否则返回 false 且不改动武器；正常数据下不同部位之间一律拒绝（`EquipFromBag` 原本就校验 `incoming.Slot == slot`，保留）。
+- `InventoryUI.OnEquipClicked`：已选中一件装备时，点同一格 = 取消选中；点别的装备格 = 拒绝互换并保留原选中，不再调用无校验的交换。
+- `WeaponRuntime.RestoreSlotOrder()`：把四个部件按各自 `Slot` 放回对应格；`GameBootstrap.ApplySave` 读档时调用，自动修复旧版本跨格互换写进存档的错位武器。
+- `WeaponValidation.CheckEquipSlotRules`：验证末件不能进首格、正确部件可装、首↔末/中↔后被拒且装备栏不变、旧错位武器可复位，失败 0 项。
+
+### #4 攻速改为缩短「普攻后摇」与「重击蓄力时间」
+
+- `PlayerCombat.SpeedMul = clamp(AspdPercent/100, 0.2, MaxAttackSpeedMul=2.0)`：攻速上限仍封顶 200%。
+- **只缩短两处**：`EffectiveNormalRecovery = NormalRecovery(0.3s) / SpeedMul`；重击蓄力门槛 `EffectiveChargeStartTime = ChargeStartTime(0.5s) / SpeedMul`、蓄满跨度 `EffectiveChargeFullSpan = ChargeFullSpan(1.0s) / SpeedMul`（100% 攻速时 0.5s 起蓄、1.5s 蓄满；200% 时 0.25s 起蓄、0.75s 蓄满）。
+- 前摇 / 挥砍 0.16s / 戳刺 0.15s / 点按重击 0.3s / 点按重击后摇 0.3s 都是固定时长，不再除 SpeedMul；`ThrustBurst` 连刺间隔也恢复固定 0.28s（不再被攻速改变）。实际蓄力用按下右键时的 `_chargeAspdMul` 快照计算，命中/蓄力比例公式同步用缩放后的门槛与跨度。
+- 实测日志：`aspd100 recovery=0.300s chargeStart=0.500s chargeSpan=1.000s busy=0.667s | aspd140% recovery=0.214s chargeStart=0.357s chargeSpan=0.714s busy=0.576s faster=True`；`aspdCap rawAspd=240% mul=2.00 recovery=0.150s chargeStart=0.250s chargeSpan=0.500s`。特效仍对准固定挥扫的中点。
+
+### #5 Shift 冲刺无敌帧
+
+- 排查结论：**原先实际没有无敌帧**。`PlayerController.IsInvulnerable => _dodging` 这个属性从未被读取，`PlayerCombat.TakeHit` 只检查自己的 `_invulnUntil` 与 `HolyStance`；所以 Shift 冲刺期间敌人的 `TakeHit` 仍会扣血（冲刺贴图时长 `dodgeDuration=0.28s` 只是位移/动画）。
+- 修复：`PlayerController` 新增 `DodgeInvincibleDuration = 0.5f` 与 `_dodgeInvulnUntil`，`TryDodge()` 成功启动冲刺时写入 `Time.time + 0.5s`，`IsInvulnerable => Time.time < _dodgeInvulnUntil`；`PlayerCombat.IsInvulnerable` 加入 `Controller.IsInvulnerable`，`TakeHit` 统一走它。`PlayDashPose`（技能贴图）不会触发无敌。
+- 实测日志：`invulnAtStart=True blockedAtStart=True stillInvulnAt0.30s=True blockedAt0.30s=True expiredAt0.562s=True hurtAfterExpire=True`：位移 0.28s 结束后仍无敌到 0.5s，之后才正常受伤。
+
+### #6 地板/围墙压暗降饱和 + UI 字体黑色描边
+
+- `Resources/Art/Tiles/` 的 `floor_0..3`、`wall_0..3`、`corner.png` 九张自绘砖块按 HSV 统一调色：饱和度 ×0.72、明度 ×0.74（色相/图案/透明通道不变）。地板均值 S 0.657→0.474、V 0.889→0.659；围墙 S 0.246→0.179、V 0.743→0.550。作者原始自绘源文件（demo策划文件/自绘素材）未改，只改了游戏内使用的 Resources 拷贝。
+- 新增 `UI/UITextOutline.cs`：项目字体是 TMP 位图着色器（TMP_Bitmap-Mobile，不支持 SDF `_OutlineWidth`），所以用 8 个方向的 1 像素近黑 `TextMeshProUGUI` 副本垫在主文字后面并实时同步文本/字号/对齐/RectTransform；`UIBuilder.Label(..., bool outline=false)` 增加可选描边，主文字隐藏/清空/销毁时副本同步隐藏/销毁。
+- 已启用：HUD 全部文字（血/技力/回血数字、面板数值、初始房提示、层数/金币、交互提示、Boss 血条文字、倒下提示）以及背包标题/数值行/操作提示（这些直接压在地图或背景上）；菜单/对话框等浅色面板上的深色字保持原样。
+- 实测：`round10 weaponAnchor ... hudTextOutlines=7`（初始房当时可见的 7 个描边组件；Boss 条/提示/倒下节点尚未激活属正常）；`01_lobby_sword`、`05_enemies`、`16_inventory` 截图确认黑色描边清晰且无重影。
+
+### #7 怪物受击闪白延长、击退距离 ×1.6
+
+- `CombatTarget.FlashDuration`：0.1s → **0.3s**（延长 0.2s，公开常量供校验）。
+- `PlayerCombat.KnockbackDistance`：`6/32 = 0.1875` → `6/32 × 1.6 = 0.3` 世界单位（公开常量）；`CombatTarget.ApplyKnockback` 的 0.12s 击退时长不变，所以击退速度与总位移同步 ×1.6。
+- 实测日志（混搭武器普攻命中木桩）：`hitFlash whiteAtHit=True stillWhiteAt0.20s=True restoredAfter0.30s=True knockbackMoved=0.283units`（0.3 为理论位移，按帧步进实测 0.283；旧值同测法约 0.177）。
+
+### 验证（v1.18）
+
+- 构建 `BuildWindows`：`BuildResult=Succeeded errors=0 size=110325665`。
+- `WeaponValidation`（新增 `CheckEquipSlotRules`）：失败 0 项；`CombatValidation`（新增蓄力/后摇缩放、冲刺无敌帧、闪白、击退断言）：失败 0 项。
+- `-autotest`：36 张截图全部通过，无脚本异常/警告、无缺素材提示；第九轮 round9 六项回归日志全部保持 True。
+- `-menutest`：通过，`00_mainmenu.png` 正常、Player.log 无缺素材/异常。
+
 ## v1.17（第九轮补丁，2026-12-21，清理缺素材黄色警告）
 
 - 现象：编辑器 Console / Game 视图底部出现 `[PixelArt] 缺少素材 Resources/Art/Props/portal，回退程序化占位图`；autotest 还会额外报 `dummy`、`pedestal`。这不是报错也不是缺了必需资源——`portal`（大厅/出口传送门，16×16 青色菱形）、`dummy`（练习木桩，32×32 木柱+草靶）、`pedestal`（商店展示台，16×16 石台）一直是程序化占位图，作者尚未自绘对应 PNG；`LoadArt` 把「可选覆盖素材」和「必需素材」都当成缺失来警告了。

@@ -22,6 +22,7 @@ namespace Kitbash.EditorTools
             failures += CheckChaosPurityExamples();
             failures += CheckSocketLockOrder();
             failures += CheckPartRoleMapping();
+            failures += CheckEquipSlotRules();
 
             Debug.Log("[WeaponValidation] 完成，失败 " + failures + " 项");
             EditorApplication.Exit(failures == 0 ? 0 : 1);
@@ -254,6 +255,111 @@ namespace Kitbash.EditorTools
             if (actual == expected) return 0;
             Debug.LogError(string.Format("[WeaponValidation] 部位职责错误 {0}: 期望={1} 实际={2}", label, expected, actual));
             return 1;
+        }
+
+        /// <summary>
+        /// 第十轮反馈 #3：装备格只能装自己部位的部件——首件→首格、中件→中格、后件→后格、末件→末格；
+        /// 不同装备格之间不允许互换；旧版本留下的错位武器可以被 RestoreSlotOrder 复位。
+        /// </summary>
+        private static int CheckEquipSlotRules()
+        {
+            int fails = 0;
+            var inv = new InventoryModel(WeaponFactory.CreateDefault(WeaponType.KnightSword));
+
+            // 背包里的「末」部件不能装到首格（顶上第一格）
+            var tipPart = MakePart(WeaponType.Axe, PartSlot.Tip);
+            inv.TryAddPart(tipPart);
+            int tipBag = System.Array.IndexOf(inv.PartsBag, tipPart);
+            if (inv.EquipFromBag(tipBag, PartSlot.Head))
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 末部件不应该能装备到首格");
+            }
+            if (inv.Weapon.Parts[(int)PartSlot.Head].Slot != PartSlot.Head || inv.Weapon.Parts[(int)PartSlot.Tip] == tipPart)
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 拒绝末→首后装备栏被改动");
+            }
+
+            // 正确部位的部件可以正常装上
+            var headPart = MakePart(WeaponType.Axe, PartSlot.Head);
+            inv.TryAddPart(headPart);
+            int headBag = System.Array.IndexOf(inv.PartsBag, headPart);
+            if (!inv.EquipFromBag(headBag, PartSlot.Head) || inv.Weapon.Parts[0] != headPart)
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 首部件应能正常装到首格");
+            }
+
+            // 已装备的部件之间不允许跨部位互换（首↔末、中↔后）
+            var h = inv.Weapon.Parts[(int)PartSlot.Head];
+            var m = inv.Weapon.Parts[(int)PartSlot.Mid];
+            var r = inv.Weapon.Parts[(int)PartSlot.Rear];
+            var t = inv.Weapon.Parts[(int)PartSlot.Tip];
+            if (inv.SwapEquipped(PartSlot.Head, PartSlot.Tip))
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 首格与末格不应允许互换");
+            }
+            if (inv.SwapEquipped(PartSlot.Mid, PartSlot.Rear))
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 中格与后格不应允许互换");
+            }
+            if (inv.Weapon.Parts[0] != h || inv.Weapon.Parts[1] != m || inv.Weapon.Parts[2] != r || inv.Weapon.Parts[3] != t)
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 被拒绝的互换仍然改动了装备栏");
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                if (inv.Weapon.Parts[i].Slot != (PartSlot)i)
+                {
+                    fails++;
+                    Debug.LogError("[WeaponValidation] 装备栏第 " + i + " 格出现了不属于该部位的部件");
+                }
+            }
+
+            // 旧存档修复：被旧版跨格互换打乱的武器，读档时能按部件自身部位复位
+            var w = new WeaponRuntime();
+            var head = MakePart(WeaponType.Spear, PartSlot.Head);
+            var mid = MakePart(WeaponType.Axe, PartSlot.Mid);
+            var rear = MakePart(WeaponType.KnightSword, PartSlot.Rear);
+            var tip = MakePart(WeaponType.Spear, PartSlot.Tip);
+            w.Parts[(int)PartSlot.Head] = tip;   // 旧 bug：末件跑到首格
+            w.Parts[(int)PartSlot.Mid] = mid;
+            w.Parts[(int)PartSlot.Rear] = rear;
+            w.Parts[(int)PartSlot.Tip] = head;   // 旧 bug：首件跑到末格
+            w.Recalculate();
+            if (!w.RestoreSlotOrder())
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 错位旧武器应被 RestoreSlotOrder 识别并修复");
+            }
+            if (w.Parts[0] != head || w.Parts[1] != mid || w.Parts[2] != rear || w.Parts[3] != tip)
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] RestoreSlotOrder 未把四件放回各自部位格");
+            }
+            if (w.RestoreSlotOrder())
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 已正确的武器不应再次触发 RestoreSlotOrder");
+            }
+
+            return fails;
+        }
+
+        private static PartInstance MakePart(WeaponType type, PartSlot slot)
+        {
+            return new PartInstance
+            {
+                Weapon = type,
+                Slot = slot,
+                StatValue = 0,
+                SocketCount = 0,
+                GemSlots = new[] { -1, -1, -1, -1 }
+            };
         }
 
         private static bool Contains(int[] values, int v)
