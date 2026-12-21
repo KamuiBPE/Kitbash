@@ -56,6 +56,47 @@ namespace Kitbash.EditorTools
             if (!DamageMath.InLine(Vector2.zero, Vector2.right, 7f, 1.2f, new Vector2(5f, 0.4f))) failures++;
             if (DamageMath.InLine(Vector2.zero, Vector2.right, 7f, 1.2f, new Vector2(5f, 1.0f))) failures++;
 
+            // ---------------- 第九轮反馈 #2：普攻节奏常量 ----------------
+            if (Mathf.Abs(PlayerCombat.NormalRecovery - 0.3f) > 1e-5f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 普攻固定后摇应为 0.3s，实际 " + PlayerCombat.NormalRecovery);
+            }
+            if (PlayerCombat.MaxAttackSpeedMul > 2f + 1e-5f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 攻速上限超过 200%: " + PlayerCombat.MaxAttackSpeedMul);
+            }
+
+            // ---------------- 第九轮反馈 #4：圣剑 1.2 倍、金十字 2 倍、圆形攻击范围 = 十字长宽 ----------------
+            // 原拼剑倍率 1.6 → ×1.2 = 1.92
+            if (Mathf.Abs(CombatVisuals.HolySwordDisplayScale - 1.92f) > 1e-4f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 圣剑显示倍率应为 1.92，实际 " + CombatVisuals.HolySwordDisplayScale);
+            }
+            // 金十字原本 3.2 单位 → 两倍 6.4 单位
+            if (Mathf.Abs(CombatVisuals.HolySwordCrossSize - 6.4f) > 1e-4f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 金十字边长应为 6.4，实际 " + CombatVisuals.HolySwordCrossSize);
+            }
+            // 圆形攻击范围：圆心 = 落点，直径 = 十字长宽 6.4 → 半径 3.2
+            const float holyRadius = CombatVisuals.HolySwordDamageRadius;
+            if (Mathf.Abs(holyRadius - 3.2f) > 1e-4f || Mathf.Abs(holyRadius * 2f - CombatVisuals.HolySwordCrossSize) > 1e-4f)
+            {
+                failures++;
+                Debug.LogError("[CombatValidation] 圣剑伤害圆直径应等于十字边长 6.4，实际半径 " + holyRadius);
+            }
+            Vector2 landing = new Vector2(3f, -2f);
+            // 圆内 / 圆外 / 边界（含）
+            if (!DamageMath.InCircle(landing, holyRadius, landing + new Vector2(3.1f, 0f))) failures++;
+            if (!DamageMath.InCircle(landing, holyRadius, landing + new Vector2(0f, -3.2f))) failures++;
+            if (!DamageMath.InCircle(landing, holyRadius, landing + new Vector2(-2.2f, 2.2f))) failures++;
+            if (DamageMath.InCircle(landing, holyRadius, landing + new Vector2(3.3f, 0f))) failures++;
+            // 正方形角落 (2.4, 2.4) 距圆心 3.394 > 3.2：圆外，证明不是矩形范围
+            if (DamageMath.InCircle(landing, holyRadius, landing + new Vector2(2.4f, 2.4f))) failures++;
+
             Debug.Log("[CombatValidation] 完成，失败 " + failures + " 项");
             EditorApplication.Exit(failures == 0 ? 0 : 1);
         }

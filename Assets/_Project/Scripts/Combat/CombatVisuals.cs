@@ -9,8 +9,12 @@ namespace Kitbash.Combat
     /// <summary>程序化战斗特效。</summary>
     public static class CombatVisuals
     {
-        /// <summary>扇形斩击：生成一个按朝向旋转的弧片并淡出。</summary>
-        public static void Slash(Vector2 origin, Vector2 direction, float arcDeg, float radius, Color color)
+        /// <summary>
+        /// 扇形斩击：生成一个按朝向旋转的弧片并淡出。
+        /// duration 由出招方传入（通常 = 本次挥砍动作时长），让特效和刀光同时结束；
+        /// 第九轮反馈 #1：调用时机改为武器挥到一半时（见 PlayerCombat），不再和起手同时出现。
+        /// </summary>
+        public static void Slash(Vector2 origin, Vector2 direction, float arcDeg, float radius, Color color, float duration = 0.18f)
         {
             var sprite = BuildArcSprite(arcDeg);
             var go = new GameObject("Slash");
@@ -23,7 +27,7 @@ namespace Kitbash.Combat
             sr.color = color;
             sr.sortingOrder = 20;
 
-            FadeAndDestroy(go, sr, 0.18f);
+            FadeAndDestroy(go, sr, Mathf.Max(0.05f, duration));
         }
 
         /// <summary>剑气：一条向前延伸的亮线，短暂存在。</summary>
@@ -113,16 +117,27 @@ namespace Kitbash.Combat
             fade.Init(renderers, 2.4f, 0.5f);
         }
 
-        /// <summary>圣剑下落攻击的伤害半径（世界单位）。金色十字的边长 = 2 × 该值。</summary>
-        public const float HolySwordDamageRadius = 1.6f;
+        /// <summary>
+        /// 圣剑拼剑的显示倍率（相对 34px 原图）：第六轮 2 → 1.6；第九轮反馈 #4 再放大到 1.2 倍 = 1.92。
+        /// </summary>
+        public const float HolySwordDisplayScale = 1.92f;
 
-        /// <summary>金色十字的边长（世界单位）：等于伤害圆的直径，中心点 = 剑尖落点。</summary>
-        public const float HolySwordCrossSize = HolySwordDamageRadius * 2f;
+        /// <summary>
+        /// 金色十字的边长（世界单位）。第九轮反馈 #4：变为原本的两倍——原 3.2 → 6.4。
+        /// 64px 贴图在 PPU 32 下是 2 单位，所以最终缩放 = 6.4 / 2 = 3.2。
+        /// </summary>
+        public const float HolySwordCrossSize = 6.4f;
+
+        /// <summary>
+        /// 圣剑下落攻击的伤害半径（世界单位）：第九轮反馈 #4 明确为「以圣剑落点为圆心的圆形」，
+        /// 直径 = 金色十字的长和宽 = HolySwordCrossSize，所以半径 = 6.4 / 2 = 3.2。
+        /// </summary>
+        public const float HolySwordDamageRadius = HolySwordCrossSize * 0.5f;
 
         /// <summary>
         /// 圣剑下落攻击（第五轮反馈 #2）：不再用程序化剑影，改成把作者自绘的 34×34 骑士剑「首/中/后/末」
-        /// 拼成一把完整的剑、整把倒转（剑尖朝下）、放大到贴图原大小的两倍，从上方落到鼠标指针所指的位置。
-        /// 剑尖落点 = 鼠标点 = 伤害圆心；落地瞬间在落点画一个金色十字（中心 = 剑尖落点，边长 = 伤害圆直径）。
+        /// 拼成一把完整的剑、整把倒转（剑尖朝下）、放大到贴图原大小的 1.92 倍，从上方落到鼠标指针所指的位置。
+        /// 剑尖落点 = 鼠标点 = 伤害圆心；落地瞬间在落点画一个金色十字（中心 = 剑尖落点，边长 6.4 = 伤害圆直径 6.4）。
         /// </summary>
         public static void HolySword(Vector2 position, Color color, System.Action onImpact)
         {
@@ -150,19 +165,22 @@ namespace Kitbash.Combat
             /// <summary>自绘素材是 34×34 像素。</summary>
             private const float PartSizePx = 34f;
 
-            /// <summary>放大到贴图原大小的 1.6 倍（第六轮反馈 #1：从 2 倍降到 1.6 倍）。</summary>
-            private const float DisplayScale = 1.6f;
+            /// <summary>放大到贴图原大小的 1.92 倍（第六轮 2 → 1.6；第九轮反馈 #4 再 ×1.2）。</summary>
+            private const float DisplayScale = HolySwordDisplayScale;
 
             /// <summary>拼图里剑尖离底边 8 像素（素材留白），扣掉它落点才正好在剑尖上。</summary>
             private const float TipInset = 8f / PixelArt.PPU * DisplayScale;
 
-            /// <summary>从落点上方多高开始落（世界单位）。剑全长 4.25×1.6=6.8，留点余量让它从画外进来。</summary>
+            /// <summary>
+            /// 剑柄底边从落点上方多高开始落（世界单位）。四段全长 4.25×1.92≈8.16，
+            /// 底边从 +8 起落时剑尖在 +8.48，始终从屏幕上方画外进场。
+            /// </summary>
             private const float FallStart = 8f;
             private const float FallDuration = 0.24f;
             private const float PlantedHold = 0.32f;
             private const float FadeDuration = 0.24f;
 
-            /// <summary>金十字缩放：把 64px（2 单位）的贴图拉到「伤害圆直径」那么大。</summary>
+            /// <summary>金十字缩放：把 64px（2 单位）的贴图拉到「伤害圆直径」6.4 单位那么大。</summary>
             private const float CrossScale = HolySwordCrossSize / (64f / PixelArt.PPU);
 
             private Transform _holder;
@@ -431,4 +449,3 @@ namespace Kitbash.Combat
         }
     }
 }
-

@@ -21,6 +21,7 @@ namespace Kitbash.EditorTools
             failures += CheckGemDistribution();
             failures += CheckChaosPurityExamples();
             failures += CheckSocketLockOrder();
+            failures += CheckPartRoleMapping();
 
             Debug.Log("[WeaponValidation] 完成，失败 " + failures + " 项");
             EditorApplication.Exit(failures == 0 ? 0 : 1);
@@ -200,6 +201,59 @@ namespace Kitbash.EditorTools
             }
             weapon.Recalculate();
             return weapon;
+        }
+
+        /// <summary>
+        /// 第九轮反馈 #3：四部位各管一个招式——首=普攻、中=重击、后=Q、末=E。
+        /// 用四个位置类型都不同的拼装武器验证，任何一招都不能再看首部或看错部位。
+        /// </summary>
+        private static int CheckPartRoleMapping()
+        {
+            int fails = 0;
+
+            // 用例 1：巨斧首 / 骑士剑中 / 长枪后 / 骑士剑末（策划案 4.1 的混搭例子扩展）
+            var a = MakeWeapon(WeaponType.Axe, WeaponType.KnightSword, WeaponType.Spear, WeaponType.KnightSword);
+            fails += ExpectRole(a.NormalAttackType, WeaponType.Axe, "首→普攻 用例1");
+            fails += ExpectRole(a.HeavyAttackType, WeaponType.KnightSword, "中→重击 用例1");
+            fails += ExpectRole(a.SkillQType, WeaponType.Spear, "后→Q 用例1");
+            fails += ExpectRole(a.SkillEType, WeaponType.KnightSword, "末→E 用例1");
+
+            // 用例 2：骑士剑首 / 长枪中 / 巨斧后 / 长枪末
+            var b = MakeWeapon(WeaponType.KnightSword, WeaponType.Spear, WeaponType.Axe, WeaponType.Spear);
+            fails += ExpectRole(b.NormalAttackType, WeaponType.KnightSword, "首→普攻 用例2");
+            fails += ExpectRole(b.HeavyAttackType, WeaponType.Spear, "中→重击 用例2");
+            fails += ExpectRole(b.SkillQType, WeaponType.Axe, "后→Q 用例2");
+            fails += ExpectRole(b.SkillEType, WeaponType.Spear, "末→E 用例2");
+
+            // 用例 3：三套纯武器四招都与整套类型一致（初始武器行为不回归）
+            foreach (WeaponType pure in new[] { WeaponType.KnightSword, WeaponType.Spear, WeaponType.Axe })
+            {
+                var w = WeaponFactory.CreateDefault(pure);
+                fails += ExpectRole(w.NormalAttackType, pure, pure + " 普攻");
+                fails += ExpectRole(w.HeavyAttackType, pure, pure + " 重击");
+                fails += ExpectRole(w.SkillQType, pure, pure + " Q");
+                fails += ExpectRole(w.SkillEType, pure, pure + " E");
+            }
+
+            // 用例 4：看的是装备位置而不是 PartInstance.Slot 字段——交换位置后招式归属跟着位置走
+            var c = MakeWeapon(WeaponType.KnightSword, WeaponType.Spear, WeaponType.Axe, WeaponType.Axe);
+            var first = c.Parts[(int)PartSlot.Head];
+            c.Parts[(int)PartSlot.Head] = c.Parts[(int)PartSlot.Tip]; // 首=巨斧
+            c.Parts[(int)PartSlot.Tip] = first;                       // 末=骑士剑
+            c.Recalculate();
+            fails += ExpectRole(c.NormalAttackType, WeaponType.Axe, "交换后 首→普攻");
+            fails += ExpectRole(c.SkillEType, WeaponType.KnightSword, "交换后 末→E");
+            fails += ExpectRole(c.HeavyAttackType, WeaponType.Spear, "交换后 中→重击 不受影响");
+            fails += ExpectRole(c.SkillQType, WeaponType.Axe, "交换后 后→Q 不受影响");
+
+            return fails;
+        }
+
+        private static int ExpectRole(WeaponType actual, WeaponType expected, string label)
+        {
+            if (actual == expected) return 0;
+            Debug.LogError(string.Format("[WeaponValidation] 部位职责错误 {0}: 期望={1} 实际={2}", label, expected, actual));
+            return 1;
         }
 
         private static bool Contains(int[] values, int v)

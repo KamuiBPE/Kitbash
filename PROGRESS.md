@@ -9,6 +9,52 @@
 - **构建**：`Build/Windows/Kitbash.exe`（Unity 6000.3.23f1，Windows x64）
 - **交付**：`Build/Kitbash_v1.4_win64.zip`；验收说明见 demo策划文件/Kitbash_验收说明_v1.0.docx（**未更新到 v1.4**）
 
+## v1.16（第九轮反馈，2026-12-21，共 4 条）
+
+### #1 横扫/挥砍特效不再抢在动作前面
+
+- `WeaponView.PlaySwing`：改为**以瞄准方向为扇形中线**起手（起手 = 瞄准方向 − 半弧，挥到一半正指瞄准方向，收手 = +半弧）；正/反手交替都扫同一个扇区，和 `CombatVisuals.Slash` 的居中扇形完全重合。`PlayThrust` 会清掉残留挥砍进度。
+- `PlayerCombat.NormalAttackStep`：`PlaySwing` 后先等 `挥扫时长 × 0.5` 才 `HitSector + Slash`；扇形淡出时长 = 本次挥扫时长（攻速越快同步变短），不再固定 0.18s。
+- 长枪前两段戳刺：命中挪到 `PlayThrust` 正弦位移的峰值（`戳刺时长 × 0.5`），按第七轮 #1 仍不画扇形。
+- `HeavyTapRoutine`：0.3s 金色挥扫，挥到一半（0.15s）才命中 + 金扇 + 巨斧裂痕，挥完再做 0.3s 后摇（总时长仍 0.6s）。
+- `ChargedHeavyRoutine`：骑士剑月牙剑气 / 巨斧砸地都等挥到一半才生成（0.2s 挥扫的 0.1s / 0.25s 挥扫的 0.125s）；圣剑仍是落地瞬间结算。
+
+### #2 普攻每段固定 0.3s 后摇 + 攻速上限
+
+- 三套武器普攻统一节奏：**前摇（攻速缩放）→ 挥扫/戳刺动作（攻速缩放）→ 动作过半命中+特效 → 动作做完 → 固定 `NormalRecovery = 0.3s` 后摇**。`_busy` 覆盖整段（含后摇），狂点左键不会压缩任何一段。
+- `SpeedMul = clamp(AspdPercent / 100, 0.2, MaxAttackSpeedMul=2.0)`：攻速最多把前摇/动作压到 200%；0.3s 后摇不吃攻速。
+- 连招 0.5s 窗口改从「后摇结束、真正能再出手」时开始计时（否则会被后摇吃掉）。
+- 左键在普攻出招期间仍会被记住：`AttackBufferWindow = 0.25s` 内、后摇快结束时的那次点击，会在后摇走完立刻接下一段；更早的点击作废。缓存只影响衔接，不会让下一段早于后摇结束。
+- 实测（100% 攻速、首=巨斧）：起手到白扇 0.278s；整段 busy 0.667s；出特效后到可再出手 0.389s（剩余半程 0.08 + 后摇 0.30 + 帧对齐）。
+
+### #3 恢复「首/中/后/末各管一招」
+
+- `WeaponRuntime`：新增 `TypeAt(slot)`、`NormalAttackType`（首）、`HeavyAttackType`（中）、`SkillQType`（后）、`SkillEType`（末）；按**装备位置**取类型，不看 `PartInstance.Slot` 字段。
+- `PlayerCombat`：删掉只看 `Parts[0]` 的 `CurrentWeaponType/GetProfile`，所有模组改问 `PartWeapon(slot)`：普攻（段数/扇形/前摇/动作）用首部；点按重击、蓄力重击（剑月牙/枪连刺/斧砸地）用中部；Q（剑增伤/枪攻速/斧额外裂痕）用后部；E（剑圣剑/枪圣枪形态/斧三裂痕）用末部。
+- E 的 5 点技力优惠改看骑士形态 buff 本身（`Time.time < _damageBuffUntil`，由后部骑士剑的 Q 开启）；`FreeSkills` 初始房免费不变。
+- 圣枪形态（末部长枪的 E 开启）仍会把普攻替换成 `HolyDash`，是形态特例，不是部位路由。
+
+### #4 骑士剑 E 圣剑放大与圆形范围
+
+- 拼剑显示倍率 `HolySwordDisplayScale`：1.6 → **1.92**（×1.2）；`TipInset` 自动跟倍率，剑尖仍精确落在鼠标点（日志 target == tip）。
+- 金色十字 `HolySwordCrossSize`：3.2 → **6.4** 世界单位（原两倍，64px 贴图最终缩放 3.2）。
+- 伤害圆 `HolySwordDamageRadius = CrossSize / 2 = 3.2`：圆心 = 圣剑落点（剑尖/鼠标点），直径 6.4 = 十字长和宽。`HitCircle` 改走 `DamageMath.InCircle`（含边界严格圆形）。
+
+### 验证（v1.16）
+
+- 构建 `BuildWindows`：`BuildResult=Succeeded errors=0`。
+- `WeaponValidation`：新增 `CheckPartRoleMapping`（四位置全不同的两把拼装武器 + 三把纯武器 + 交换位置），`失败 0 项`。
+- `CombatValidation`：新增后摇/攻速上限/圣剑倍率/十字 6.4/半径 3.2/圆内外与边界断言，`失败 0 项`。
+- `-autotest`：**36 张**截图全部产出，新增 `09a_hybrid_normal_axe_ring`、`09b_hybrid_holy_sword`；无异常。日志：
+  - `spear 3-hit hp 88 -> 76`（新节奏下长枪三段仍全中）
+  - `round9 hybrid parts head=Axe mid=KnightSword rear=Spear tip=KnightSword`
+  - `round9 normal head=Axe fxDelay=0.278s busy=0.667s afterFxToReady=0.389s hitFront=True hitBack=True spamIgnored=True`
+  - `round9 heavyTap mid=KnightSword fxDelay=0.167s busy=0.625s afterFxToReady=0.458s goldFan=True noAxeCrack=True`
+  - `round9 chargedHeavy mid=KnightSword crescentDelay=0.111s spawned=True`
+  - `round9 skillQ rear=Spear aspd 100->140 tech 20->10 ok=True`
+  - `round9 skillE tip=KnightSword holyBefore=False holySpawned=True noExtraCrack=True`
+- `-menutest` 通过（`00_mainmenu.png`）。
+
 ## v1.15（第八轮反馈，2026-12-17，共 4 条）
 
 - 删掉火把与所有相关代码/资源（`LevelBuilder.SpawnTorches`、`WarmLight`、`PixelArt.TorchSprite/GlowSprite`、`Props/torch.png`），不再有局内暖光滤镜；篝火只保留 4 帧动画（`World/LightFx.cs` 只剩 `CampfireAnim`）（#1）

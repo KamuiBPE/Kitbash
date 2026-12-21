@@ -125,15 +125,17 @@ namespace Kitbash
                 yield return new WaitForSeconds(5.2f);
                 _boot.Combat.SetTestAim(dummy.transform.position);
                 int sweepHp0 = dummy.Health.Current;
+                // 第九轮 #2：每段普攻 = 前摇 + 挥砍/戳刺 + 0.3s 固定后摇，测试也必须等这一段完整结束再点下一段
                 _boot.Combat.TestNormalAttack();
-                yield return new WaitForSeconds(0.3f);
+                yield return new WaitForSeconds(0.7f);
                 _boot.Combat.TestNormalAttack();
-                yield return new WaitForSeconds(0.3f);
+                yield return new WaitForSeconds(0.7f);
                 _boot.Combat.TestNormalAttack();
-                yield return new WaitForSeconds(0.14f);
+                // 第三段上挑横扫：前摇 0.10s 后起手，挥到一半（再 0.08s）才生成扇形——此时截图正好是刀到中段
+                yield return new WaitForSeconds(0.2f);
                 Shot("08c_spear_sweep");
                 yield return null;
-                yield return new WaitForSeconds(0.4f);
+                yield return new WaitForSeconds(0.5f);
                 Debug.Log("[AutoTest] spear 3-hit hp " + sweepHp0 + " -> " + dummy.Health.Current);
 
                 // 骑士剑：Q 增伤 + E 圣剑
@@ -144,6 +146,13 @@ namespace Kitbash
                 yield return new WaitForSeconds(0.35f);
                 Shot("09_sword_skill_e");
                 yield return null;
+            }
+
+            // 第九轮 #1/#2/#3/#4：用一把四部位武器类型各不相同的拼装武器实测——
+            // 首=巨斧(普攻) / 中=骑士剑(重击) / 后=长枪(Q) / 末=骑士剑(E)。
+            if (targets.Count >= 3 && _boot.Combat != null)
+            {
+                yield return RunRound9Checks(targets[1], targets[2]);
             }
 
             // 7) 击杀木桩 → 掉落（金币/部件/宝石）
@@ -357,7 +366,8 @@ namespace Kitbash
                 _boot.SelectWeapon(WeaponType.Axe);
                 yield return new WaitForSecondsRealtime(0.2f);
                 combat.TestHeavyTap();
-                yield return new WaitForSecondsRealtime(0.45f);
+                // 第九轮 #1：点按重击挥到一半（0.15s）才出金扇/裂痕，0.25s 截图正好落在金扇可见期
+                yield return new WaitForSecondsRealtime(0.25f);
                 Shot("28_axe_tap_crack");
                 yield return new WaitForSecondsRealtime(0.9f);
                 combat.TestChargedHeavy(0f);
@@ -379,6 +389,150 @@ namespace Kitbash
             Debug.Log("[AutoTest] done, screenshots saved");
             yield return new WaitForSeconds(0.4f);
             Application.Quit();
+        }
+
+        /// <summary>
+        /// 第九轮反馈的运行时验收（不改截图编号，结果写日志前缀 [AutoTest] round9）：
+        /// 1) 普攻：实测扇形特效延迟、整段 busy 时长（含 0.3s 后摇）、出招中狂点不会多打一下；
+        /// 2) 点按重击用【中】部骑士剑：金扇、无巨斧裂痕；
+        /// 3) 蓄力重击用【中】部骑士剑：挥到一半才放月牙剑气；
+        /// 4) Q 用【后】部长枪：攻速 +40%（首部是巨斧也不影响）；
+        /// 5) E 用【末】部骑士剑：召唤圣剑（首部是巨斧也不会变成三道裂痕）。
+        /// </summary>
+        private IEnumerator RunRound9Checks(CombatTarget front, CombatTarget back)
+        {
+            var combat = _boot.Combat;
+            var rb = _player.GetComponent<Rigidbody2D>();
+            Vector3 playerHome = _player.transform.position;
+            Vector3 frontHome = front.transform.position;
+            Vector3 backHome = back.transform.position;
+
+            // 拼装：首=巨斧 / 中=骑士剑 / 后=长枪 / 末=骑士剑
+            var w = _boot.Weapon;
+            w.Parts[0].Weapon = WeaponType.Axe;
+            w.Parts[1].Weapon = WeaponType.KnightSword;
+            w.Parts[2].Weapon = WeaponType.Spear;
+            w.Parts[3].Weapon = WeaponType.KnightSword;
+            w.Recalculate();
+            combat.SetWeapon(w);
+            yield return null;
+            Debug.Log(string.Format("[AutoTest] round9 hybrid parts head={0} mid={1} rear={2} tip={3}",
+                w.NormalAttackType, w.HeavyAttackType, w.SkillQType, w.SkillEType));
+
+            // 摆位：玩家在 front 左侧 2 格、面朝 front；back 放在玩家正后方 1.5 格
+            Vector3 attackPos = frontHome + new Vector3(-2f, 0f, 0f);
+            _player.transform.position = attackPos;
+            if (rb != null) { rb.position = attackPos; rb.linearVelocity = Vector2.zero; }
+            back.transform.position = attackPos + new Vector3(-1.5f, 0f, 0f);
+            combat.SetTestAim(front.transform.position);
+            yield return null;
+
+            // ---------------- 1) 普攻：首=巨斧 → 360° 回旋，前后的木桩都要掉血 ----------------
+            int hpFront0 = front.Health.Current;
+            int hpBack0 = back.Health.Current;
+            float t0 = Time.time;
+            combat.TestNormalAttack();
+            GameObject slash = null;
+            while (slash == null && Time.time - t0 < 0.8f)
+            {
+                yield return null;
+                slash = GameObject.Find("Slash");
+            }
+            float fxDelay = Time.time - t0;
+            bool hitFront = front.Health.Current < hpFront0;
+            bool hitBack = back.Health.Current < hpBack0;
+            Shot("09a_hybrid_normal_axe_ring");
+
+            // 出招途中再点：TestNormalAttack 与真实左键一样受 _busy 限制，不应多出第二段
+            int hpFront1 = front.Health.Current;
+            int hpBack1 = back.Health.Current;
+            combat.TestNormalAttack();
+            while (combat.IsBusy && Time.time - t0 < 2f) yield return null;
+            float busyTotal = Time.time - t0;
+            yield return new WaitForSeconds(0.12f);
+            bool spamIgnored = front.Health.Current == hpFront1 && back.Health.Current == hpBack1;
+            Debug.Log(string.Format(
+                "[AutoTest] round9 normal head=Axe fxDelay={0:F3}s busy={1:F3}s afterFxToReady={2:F3}s hitFront={3} hitBack={4} spamIgnored={5}",
+                fxDelay, busyTotal, busyTotal - fxDelay, hitFront, hitBack, spamIgnored));
+
+            // ---------------- 2) 点按重击：中=骑士剑 → 180° 金扇，不该出现巨斧的裂痕 ----------------
+            int cracksBefore = CountActiveNamed("Crack");
+            float th = Time.time;
+            combat.TestHeavyTap();
+            GameObject heavySlash = null;
+            while (heavySlash == null && Time.time - th < 0.6f)
+            {
+                yield return null;
+                heavySlash = GameObject.Find("Slash");
+            }
+            float heavyFxDelay = Time.time - th;
+            Color heavyColor = heavySlash != null ? heavySlash.GetComponent<SpriteRenderer>().color : Color.clear;
+            bool goldFan = heavySlash != null && heavyColor.b < 0.7f;
+            bool noAxeCrack = CountActiveNamed("Crack") == cracksBefore;
+            while (combat.IsBusy && Time.time - th < 2f) yield return null;
+            float heavyBusy = Time.time - th;
+            Debug.Log(string.Format(
+                "[AutoTest] round9 heavyTap mid=KnightSword fxDelay={0:F3}s busy={1:F3}s afterFxToReady={2:F3}s goldFan={3} noAxeCrack={4}",
+                heavyFxDelay, heavyBusy, heavyBusy - heavyFxDelay, goldFan, noAxeCrack));
+
+            // ---------------- 3) 蓄力重击：中=骑士剑 → 挥到一半才生成月牙剑气 ----------------
+            float tc = Time.time;
+            combat.TestChargedHeavy(1f);
+            GameObject wave = null;
+            while (wave == null && Time.time - tc < 0.6f)
+            {
+                yield return null;
+                wave = GameObject.Find("CrescentWave");
+            }
+            float waveDelay = Time.time - tc;
+            bool waveSpawned = wave != null;
+            yield return new WaitForSecondsRealtime(0.8f);
+            Debug.Log(string.Format("[AutoTest] round9 chargedHeavy mid=KnightSword crescentDelay={0:F3}s spawned={1}", waveDelay, waveSpawned));
+
+            // ---------------- 4) Q：后=长枪 → 攻速 +40%（首部巨斧不参与） ----------------
+            combat.RestoreState(combat.MaxTech, combat.HealCharges, combat.HealEnergy);
+            int aspdBefore = combat.AspdPercent;
+            int techBeforeQ = combat.Tech;
+            combat.TestSkillQ();
+            int aspdAfter = combat.AspdPercent;
+            Debug.Log(string.Format("[AutoTest] round9 skillQ rear=Spear aspd {0}->{1} tech {2}->{3} ok={4}",
+                aspdBefore, aspdAfter, techBeforeQ, combat.Tech, aspdAfter == aspdBefore + 40));
+
+            // ---------------- 5) E：末=骑士剑 → 召唤圣剑（不是首部巨斧的三道裂痕） ----------------
+            combat.RestoreState(combat.MaxTech, combat.HealCharges, combat.HealEnergy);
+            combat.SetTestAim(frontHome);
+            int cracksBeforeE = CountActiveNamed("Crack");
+            bool holyBefore = GameObject.Find("HolySword") != null;
+            combat.TestSkillE();
+            yield return null;
+            bool holySpawned = GameObject.Find("HolySword") != null;
+            bool noExtraCrack = CountActiveNamed("Crack") == cracksBeforeE;
+            yield return new WaitForSecondsRealtime(0.32f);
+            Shot("09b_hybrid_holy_sword");
+            Debug.Log(string.Format("[AutoTest] round9 skillE tip=KnightSword holyBefore={0} holySpawned={1} noExtraCrack={2}",
+                holyBefore, holySpawned, noExtraCrack));
+            yield return null;
+            yield return new WaitForSecondsRealtime(0.7f);
+
+            // 还原木桩位置、玩家位置与默认武器，后面的流程不受影响
+            front.transform.position = frontHome;
+            back.transform.position = backHome;
+            _player.transform.position = playerHome;
+            if (rb != null) { rb.position = playerHome; rb.linearVelocity = Vector2.zero; }
+            _boot.SelectWeapon(WeaponType.KnightSword);
+            yield return null;
+        }
+
+        /// <summary>数当前场景里叫 name 的激活物体（特效根节点用）。</summary>
+        private static int CountActiveNamed(string name)
+        {
+            int count = 0;
+            var all = Object.FindObjectsOfType<GameObject>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].name == name) count++;
+            }
+            return count;
         }
 
         private void Shot(string tag)
@@ -405,8 +559,6 @@ namespace Kitbash
         }
     }
 }
-
-
 
 
 

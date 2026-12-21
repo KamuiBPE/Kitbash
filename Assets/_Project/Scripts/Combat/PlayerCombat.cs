@@ -1,6 +1,7 @@
 // PlayerCombat.cs
 // 作用：M4 战斗核心——三套武器的普攻/重击（含蓄力）、Q/E 技能、技力、回血、受击无敌与吸血。
-// 技巧：招式参数集中在 Profile 表里，命中判定用 DamageMath 的扇形/线段/圆形；伤害结算走 4.3 的取整规则。
+// 技巧：招式参数集中在 NormalProfile / HeavyProfile 表里，命中判定用 DamageMath 的扇形/线段/圆形；伤害结算走 4.3 的取整规则。
+// 第九轮（v1.16）：首=普攻、中=重击、后=Q、末=E 各管各的模组；普攻挥到一半才出特效/结算，每段结束固定 0.3s 后摇，攻速封顶 200%。
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -36,6 +37,8 @@ namespace Kitbash.Combat
         public int AspdPercent => 100 + (Weapon != null ? Weapon.BonusAttackSpeedPercent : 0) + (Time.time < _aspdBuffUntil ? 40 : 0);
 
         private bool _busy;
+        /// <summary>是否正在普攻（含后摇）。只有普攻期间才缓存左键，重击不缓存。</summary>
+        private bool _normalBusy;
         private float _chargeStart;
         private float _invulnUntil;
         private float _flashUntil;
@@ -49,9 +52,20 @@ namespace Kitbash.Combat
         private const float ComboWindow = 0.5f;
         private int _comboStep;
         private float _comboExpire;
+        /// <summary>最近一次在普攻出招期间按下的左键时刻（只缓存一次点击意图）。</summary>
+        private float _bufferedAttackAt = -999f;
+
+        // 第九轮反馈 #2：普攻节奏（三套武器通用）
+        /// <summary>每一段普攻动作（前摇 + 挥砍/戳刺）做完后的固定后摇，单位秒。</summary>
+        public const float NormalRecovery = 0.3f;
+        /// <summary>攻速倍率上限：攻速堆得再高，前摇/挥砍也不会快过 200%。</summary>
+        public const float MaxAttackSpeedMul = 2.0f;
+        /// <summary>后摇结束前这段时间内的左键点击会被缓存，收招一结束立刻接下一段（不会让出招早于后摇）。</summary>
+        public const float AttackBufferWindow = 0.25f;
 
         // 右键点按重击的术中/后摇（反馈 #6）
-        private const float HeavyWindup = 0.3f;
+        /// <summary>点按重击的挥扫时长：挥到一半（0.15s）命中并出金扇，挥完再进 0.3s 后摇。</summary>
+        public const float HeavySwingTime = 0.3f;
         private const float HeavyRecovery = 0.3f;
 
         // 蓄力起止（反馈 #7）：0.5s 开始算蓄，1.5s 蓄满
@@ -62,20 +76,33 @@ namespace Kitbash.Combat
         private bool _useTestAim;
         private Vector2 _testAim;
 
-        private float SpeedMul => Mathf.Max(0.2f, AspdPercent / 100f);
+        /// <summary>当前普攻速度倍率：由面板攻速换算，并夹在 [20%, 200%] 之间（上限即反馈 #2 的攻速上限）。</summary>
+        private float SpeedMul => Mathf.Clamp(AspdPercent / 100f, 0.2f, MaxAttackSpeedMul);
         private float DamageMul => Time.time < _damageBuffUntil ? 1.3f : 1f;
 
-        private struct Profile
+        /// <summary>普攻模组（只由首部武器类型决定）。时间单位秒，均按 100% 攻速计，实际会除以 SpeedMul。</summary>
+        private struct NormalProfile
         {
-            public int NormalHits;
-            public float NormalArc;
-            public float NormalRadius;
+            public int Hits;
+            public float Arc;
+            public float Radius;
             public float Windup;
-            public float Interval;
-            public float HeavyArc;
-            public float HeavyRadius;
-            public float ChargeTime;
+            public float SwingTime;
+            public float ThrustTime;
         }
+
+        /// <summary>点按重击的挥扫扇区（只由中部武器类型决定）。</summary>
+        private struct HeavyProfile
+        {
+            public float Arc;
+            public float Radius;
+        }
+
+        /// <summary>是否正在出招（普攻含后摇 / 点按重击）。自动化测试与输入缓存用。</summary>
+        public bool IsBusy => _busy;
+
+        /// <summary>当前面板攻速换算出的有效普攻倍率（已封顶，测试用）。</summary>
+        public float EffectiveAttackSpeedMul => SpeedMul;
 
         private void Awake()
         {
@@ -131,9 +158,12 @@ namespace Kitbash.Combat
             // 普攻：点一次出一段；连招窗口过期就回到第一段（反馈 #2）
             if (!_busy && _comboStep > 0 && Time.time > _comboExpire) _comboStep = 0;
 
-            if (Input.GetMouseButtonDown(0) && !_busy)
+            // 第九轮反馈 #2：左键只在「真正能出手」时开一段普攻；出招中再点不会加速，
+            // 只会把这一次点击意图缓存下来（后摇快结束时），等后摇走完才接下一段。
+            if (Input.GetMouseButtonDown(0))
             {
-                StartCoroutine(NormalAttackStep());
+                if (!_busy) StartCoroutine(NormalAttackStep());
+                else if (_normalBusy) _bufferedAttackAt = Time.time;
             }
 
             // 右键：短按点按重击 / 长按蓄力，0.5s 起蓄、1.5s 蓄满（反馈 #6 / #7）
@@ -171,96 +201,156 @@ namespace Kitbash.Combat
 
         // ---------------- 招式 ----------------
 
-        /// <summary>打一段普攻（反馈 #2）：点一次出一段，段数在连招窗口内递增。</summary>
+        /// <summary>
+        /// 打一段普攻：点一次出一段，段数在连招窗口内递增。
+        /// 第九轮反馈 #1/#2 后的节奏（三套武器通用）：
+        ///   前摇（无特效无伤害）→ 挥扫/戳刺动作 → 动作进行到一半时命中并出特效 → 把动作做完 → 固定 0.3s 后摇。
+        /// 整段期间 _busy 都为 true，鼠标点得再快也不会缩短任何一段；攻速只缩短前摇和动作，且封顶 200%。
+        /// 普攻模组只看【首】部，和重击/Q/E 用哪个部位无关（第九轮反馈 #3）。
+        /// </summary>
         private IEnumerator NormalAttackStep()
         {
             _busy = true;
+            _normalBusy = true;
+            _bufferedAttackAt = -999f;
             yield return null;
 
             if (HolyStance)
             {
                 yield return HolyDash();
+                _normalBusy = false;
                 _busy = false;
                 yield break;
             }
 
-            Profile p = GetProfile();
-            int hits = Mathf.Max(1, p.NormalHits);
+            float speed = SpeedMul;
+            WeaponType attackType = PartWeapon(PartSlot.Head);
+            NormalProfile p = GetNormalProfile(attackType);
+            int hits = Mathf.Max(1, p.Hits);
             int step = Mathf.Clamp(_comboStep, 0, hits - 1);
 
-            yield return new WaitForSeconds(p.Windup / SpeedMul);
+            // 1) 前摇：武器还没挥出去，不出特效也不结算伤害
+            yield return new WaitForSeconds(p.Windup / speed);
 
             Vector2 dir = AimDir();
-            bool spear = CurrentWeaponType() == WeaponType.Spear;
-            // 第七轮 #1：长枪三段 = 戳刺 / 戳刺 / 横扫，只有第三段是扇形
+            // 第七轮 #1：长枪三段 = 戳刺 / 戳刺 / 上挑横扫，只有第三段是扇形
+            bool spear = attackType == WeaponType.Spear;
             bool spearSweep = spear && hits >= 3 && step == hits - 1;
 
             if (spear && !spearSweep)
             {
-                // 前两段：戳刺动作，不画扇形特效
-                if (View != null) View.PlayThrust(dir, 0.9f, 0.15f);
-                HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
+                // 2a) 戳刺（长枪前两段）：武器从收回到伸到最前再收回，峰值在动作正中。
+                //     伤害在枪尖伸到最前时结算；按第七轮 #1 不画扇形特效，前刺的枪身本身就是表现。
+                float thrust = p.ThrustTime / speed;
+                float thrustHalf = thrust * 0.5f;
+                if (View != null) View.PlayThrust(dir, 0.9f, thrust);
+                yield return new WaitForSeconds(thrustHalf);
+                HitSector(dir, p.Radius, p.Arc, 0.7f, false);
+                yield return new WaitForSeconds(thrust - thrustHalf);
             }
             else
             {
-                // 骑士剑普攻 / 长枪第三段横扫：武器扫过扇形 + 扇形白色特效
-                if (View != null) View.PlaySwing(p.NormalArc * (step % 2 == 0 ? 1f : -1f), 0.16f);
-                HitSector(dir, p.NormalRadius, p.NormalArc, 0.7f, false);
-                CombatVisuals.Slash(transform.position, dir, p.NormalArc, p.NormalRadius, new Color(1f, 1f, 1f, 0.75f));
+                // 2b) 横扫（骑士剑普攻 / 巨斧普攻 / 长枪第三段）：
+                //     起手只让武器转起来；挥到一半（武器正指向瞄准方向）才生成扇形并结算伤害。
+                float swing = p.SwingTime / speed;
+                float swingHalf = swing * 0.5f;
+                float dirSign = step % 2 == 0 ? 1f : -1f;
+                if (View != null) View.PlaySwing(p.Arc * dirSign, swing);
+                yield return new WaitForSeconds(swingHalf);
+                HitSector(dir, p.Radius, p.Arc, 0.7f, false);
+                CombatVisuals.Slash(transform.position, dir, p.Arc, p.Radius,
+                    new Color(1f, 1f, 1f, 0.75f), Mathf.Max(0.1f, swing));
+                // 武器把剩下的半程挥完
+                yield return new WaitForSeconds(swing - swingHalf);
             }
 
-            // 这一段打完后开连招窗口：0.5 秒内再点就出下一段，否则下次从第一段重来
+            // 3) 固定后摇：这段时间 _busy 仍为 true，任何左键点击都不会立刻开下一段
+            yield return new WaitForSeconds(NormalRecovery);
+
+            // 4) 收招结束才推进连招段数并开窗口（从玩家真正能再次出手时开始计时，不会被 0.3s 后摇吃掉）
             _comboStep = (step + 1) % hits;
             _comboExpire = Time.time + ComboWindow;
+            _normalBusy = false;
             _busy = false;
+
+            // 5) 玩家在后摇快结束的窗口内点过左键：立刻接下一段。出手时间仍是在后摇走完之后，不会加快攻速。
+            float bufferedAt = _bufferedAttackAt;
+            _bufferedAttackAt = -999f;
+            if (Time.time - bufferedAt <= AttackBufferWindow)
+            {
+                StartCoroutine(NormalAttackStep());
+            }
         }
 
-        /// <summary>右键点按重击（反馈 #6）：0.3s 术中动作后命中，再 0.3s 后摇才能再次出手。</summary>
+        /// <summary>
+        /// 右键点按重击（反馈 #6）：挥扫动作共 0.3s，挥到一半（0.15s）时结算伤害并出金色扇形，
+        /// 挥完再 0.3s 后摇才能再次出手（总时长与原来一致，只是特效/命中挪到了武器真正扫过的那一瞬）。
+        /// 重击模组只看【中】部（第九轮反馈 #3）。
+        /// </summary>
         private IEnumerator HeavyTapRoutine()
         {
             _busy = true;
             yield return null;
 
-            Profile p = GetProfile();
+            WeaponType heavyType = PartWeapon(PartSlot.Mid);
+            HeavyProfile p = GetHeavyProfile(heavyType);
             Vector2 dir = AimDir();
-            if (View != null) View.PlaySwing(p.HeavyArc, HeavyWindup);
+            float half = HeavySwingTime * 0.5f;
+            if (View != null) View.PlaySwing(p.Arc, HeavySwingTime);
 
-            // 术中：挥砍过程
-            yield return new WaitForSeconds(HeavyWindup);
+            // 前半个挥扫：只转武器，不出特效
+            yield return new WaitForSeconds(half);
 
-            HitSector(dir, p.HeavyRadius, p.HeavyArc, 1.5f, true);
-            CombatVisuals.Slash(transform.position, dir, p.HeavyArc, p.HeavyRadius, new Color(1f, 0.9f, 0.5f, 0.9f));
+            // 挥到一半：命中 + 金色扇形
+            HitSector(dir, p.Radius, p.Arc, 1.5f, true);
+            CombatVisuals.Slash(transform.position, dir, p.Arc, p.Radius,
+                new Color(1f, 0.9f, 0.5f, 0.9f), HeavySwingTime);
 
             // 第五轮反馈 #3：巨斧的「重击」也要留地面裂痕（点按重击比蓄力砸地短一些）
-            if (CurrentWeaponType() == WeaponType.Axe)
+            if (heavyType == WeaponType.Axe)
             {
                 CombatVisuals.Crack(transform.position, dir, 4.5f, new Color(1f, 0.95f, 0.88f, 1f));
             }
 
-            // 后摇：这段时间内不能再出普攻/重击
+            // 把剩下的半程挥完，再进后摇：这段时间内不能再出普攻/重击
+            yield return new WaitForSeconds(half);
             yield return new WaitForSeconds(HeavyRecovery);
             _busy = false;
         }
 
+        /// <summary>蓄力重击的模组只看【中】部（第九轮反馈 #3）：剑=月牙剑气、枪=连续突刺、斧=砸地裂痕。</summary>
         private void ChargedHeavy(float ratio)
         {
+            StartCoroutine(ChargedHeavyRoutine(Mathf.Clamp01(ratio)));
+        }
+
+        /// <summary>
+        /// 蓄力重击协程：月牙剑气和巨斧砸地都等武器挥到一半时才放出，
+        /// 不再一松手特效就先于挥砍出现（第九轮反馈 #1 的同一原则）。
+        /// </summary>
+        private IEnumerator ChargedHeavyRoutine(float ratio)
+        {
             Vector2 dir = AimDir();
-            switch (CurrentWeaponType())
+            switch (PartWeapon(PartSlot.Mid))
             {
                 case WeaponType.KnightSword:
-                    // 反馈 #7：改成向鼠标方向发射一道有飞行速度的月牙剑气，沿途伤害（不再是瞬间的整条射线）
+                {
+                    // 反馈 #7：向鼠标方向发射有飞行速度的月牙剑气，沿途伤害
                     float mult = 1.5f + ratio;
-                    if (View != null) View.PlaySwing(120f, 0.2f);
+                    const float swing = 0.2f;
+                    if (View != null) View.PlaySwing(120f, swing);
+                    yield return new WaitForSeconds(swing * 0.5f);
                     CrescentWave.Spawn(transform.position, dir,
                         CrescentRangePixels / PixelArt.PPU, mult, this);
                     break;
+                }
 
                 case WeaponType.Spear:
-                    StartCoroutine(ThrustBurst());
+                    yield return ThrustBurst();
                     break;
 
                 default:
-                    AxeSlam();
+                    yield return AxeSlamRoutine(dir);
                     break;
             }
         }
@@ -320,10 +410,13 @@ namespace Kitbash.Combat
             return end;
         }
 
-        private void AxeSlam()
+        /// <summary>巨斧蓄力砸地：挥扫 0.25s，挥到一半（0.125s）斧头落地时才结算命中并生成裂痕。</summary>
+        private IEnumerator AxeSlamRoutine(Vector2 dir)
         {
-            Vector2 dir = AimDir();
-            if (View != null) View.PlaySwing(180f, 0.25f);
+            const float swing = 0.25f;
+            if (View != null) View.PlaySwing(180f, swing);
+            yield return new WaitForSeconds(swing * 0.5f);
+
             HitLine(transform.position, dir, 3.2f, 1.8f, 2.0f, true);
             HitLine(transform.position, dir, 7f, 1.2f, 2.0f, true);
             CombatVisuals.Crack(transform.position, dir, 7f, new Color(1f, 0.95f, 0.88f, 1f));
@@ -344,7 +437,8 @@ namespace Kitbash.Combat
                 Tech -= 10;
             }
 
-            switch (CurrentWeaponType())
+            // 第九轮反馈 #3：Q 技能模组只看【后】部
+            switch (PartWeapon(PartSlot.Rear))
             {
                 case WeaponType.KnightSword:
                     _damageBuffUntil = Time.time + 20f;
@@ -363,11 +457,13 @@ namespace Kitbash.Combat
 
         private void CastE()
         {
-            int cost = (CurrentWeaponType() == WeaponType.KnightSword && Time.time < _damageBuffUntil) ? 5 : 10;
+            // 骑士形态（由【后】部为骑士剑的 Q 开启）生效期间，E 的技力消耗降为 5；E 的具体模组由【末】部决定
+            int cost = Time.time < _damageBuffUntil ? 5 : 10;
             if (FreeSkills) cost = 0;   // 第七轮 #3：初始房内不消耗技力
             if (Tech < cost) return;
 
-            switch (CurrentWeaponType())
+            // 第九轮反馈 #3：E 技能模组只看【末】部
+            switch (PartWeapon(PartSlot.Tip))
             {
                 case WeaponType.KnightSword:
                 {
@@ -506,7 +602,8 @@ namespace Kitbash.Combat
 
         private void HitCircle(Vector2 center, float radius, float mult, bool heavy)
         {
-            HitTargets(t => Vector2.Distance(t.transform.position, center) <= radius, mult, heavy);
+            // 第九轮反馈 #4：严格的圆形范围（DamageMath.InCircle 含边界），圆心 = 圣剑落点
+            HitTargets(t => DamageMath.InCircle(center, radius, t.transform.position), mult, heavy);
         }
 
         private void HitLine(Vector2 origin, Vector2 dir, float length, float width, float mult, bool heavy)
@@ -581,9 +678,13 @@ namespace Kitbash.Combat
 
         // ---------------- 工具 ----------------
 
-        private WeaponType CurrentWeaponType()
+        /// <summary>
+        /// 第九轮反馈 #3：取指定部位上那件部件的武器类型。不同招式各问各的位置，不再全部看首部。
+        /// 映射规则集中在 WeaponRuntime.TypeAt / NormalAttackType / HeavyAttackType / SkillQType / SkillEType。
+        /// </summary>
+        private WeaponType PartWeapon(PartSlot slot)
         {
-            return Weapon != null && Weapon.Parts[0] != null ? Weapon.Parts[0].Weapon : WeaponType.KnightSword;
+            return Weapon != null ? Weapon.TypeAt(slot) : WeaponType.KnightSword;
         }
 
         /// <summary>
@@ -594,17 +695,28 @@ namespace Kitbash.Combat
         private const float MeleeReachNormal = 2.6f;
         private const float MeleeReachHeavy = 3.0f;
 
-        private Profile GetProfile()
+        /// <summary>普攻模组（只看首部）：骑士剑 120° 三连横斩；长枪两下戳刺 + 第三下 90° 上挑；巨斧 360° 回旋三连。</summary>
+        private static NormalProfile GetNormalProfile(WeaponType type)
         {
-            switch (CurrentWeaponType())
+            switch (type)
             {
                 case WeaponType.Spear:
-                    return new Profile { NormalHits = 3, NormalArc = 90f, NormalRadius = MeleeReachNormal, Windup = 0.1f, Interval = 0.26f, HeavyArc = 180f, HeavyRadius = MeleeReachHeavy, ChargeTime = 2f };
+                    return new NormalProfile { Hits = 3, Arc = 90f, Radius = MeleeReachNormal, Windup = 0.10f, SwingTime = 0.16f, ThrustTime = 0.15f };
                 case WeaponType.Axe:
-                    return new Profile { NormalHits = 3, NormalArc = 360f, NormalRadius = MeleeReachNormal, Windup = 0.18f, Interval = 0.34f, HeavyArc = 360f, HeavyRadius = MeleeReachHeavy, ChargeTime = 1.5f };
+                    return new NormalProfile { Hits = 3, Arc = 360f, Radius = MeleeReachNormal, Windup = 0.18f, SwingTime = 0.16f, ThrustTime = 0.15f };
                 default:
-                    return new Profile { NormalHits = 3, NormalArc = 120f, NormalRadius = MeleeReachNormal, Windup = 0.12f, Interval = 0.28f, HeavyArc = 180f, HeavyRadius = MeleeReachHeavy, ChargeTime = 2f };
+                    return new NormalProfile { Hits = 3, Arc = 120f, Radius = MeleeReachNormal, Windup = 0.12f, SwingTime = 0.16f, ThrustTime = 0.15f };
             }
+        }
+
+        /// <summary>点按重击的挥扫扇区（只看中部）：巨斧 360°，骑士剑 / 长枪 180°。</summary>
+        private static HeavyProfile GetHeavyProfile(WeaponType type)
+        {
+            if (type == WeaponType.Axe)
+            {
+                return new HeavyProfile { Arc = 360f, Radius = MeleeReachHeavy };
+            }
+            return new HeavyProfile { Arc = 180f, Radius = MeleeReachHeavy };
         }
 
         private Vector2 AimDir()
@@ -664,6 +776,3 @@ namespace Kitbash.Combat
         public void TestChargedHeavy(float ratio) => ChargedHeavy(Mathf.Clamp01(ratio));
     }
 }
-
-
-

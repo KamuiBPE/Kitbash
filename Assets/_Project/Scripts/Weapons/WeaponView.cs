@@ -70,11 +70,15 @@ namespace Kitbash.Weapons
             if (direction.sqrMagnitude > 0.0001f) _aim = direction.normalized;
         }
 
-        /// <summary>挥砍：从当前朝向扫过 arcDeg 度。</summary>
+        /// <summary>
+        /// 挥砍：以瞄准方向为扇形中线，扫过 arcDeg 度（正数逆时针、负数顺时针）。
+        /// 第九轮反馈 #1：以前是从瞄准方向单向扫到一侧，和居中的扇形特效对不上；
+        /// 现在起手在瞄准方向 - 半弧、挥到一半正好指向瞄准方向、收手在 + 半弧，和 Slash 扇形完全重合。
+        /// </summary>
         public void PlaySwing(float arcDeg, float duration)
         {
             if (_thrusting) return;
-            _swingStartAngle = AngleOf(_aim) - 90f;
+            _swingStartAngle = AngleOf(_aim) - 90f - arcDeg * 0.5f;
             _swingArc = arcDeg;
             _swingDuration = Mathf.Max(0.05f, duration);
             _swingTime = 0f;
@@ -83,12 +87,20 @@ namespace Kitbash.Weapons
         /// <summary>突刺：沿方向前后位移。</summary>
         public void PlayThrust(Vector2 direction, float distance, float duration)
         {
+            // 打断残留的挥砍进度，避免突刺结束后又莫名其妙接上半次挥砍
+            _swingTime = -1f;
             _thrusting = true;
             _thrustTime = 0f;
             _thrustDuration = Mathf.Max(0.05f, duration);
             _thrustDistance = distance;
             _thrustDir = direction.sqrMagnitude > 0.0001f ? direction.normalized : _aim;
         }
+
+        /// <summary>是否正在播放挥砍（自动化验证特效时机用）。</summary>
+        public bool IsSwinging => !_thrusting && _swingTime >= 0f;
+
+        /// <summary>当前挥砍进度 0~1；没在挥砍时返回 -1（自动化验证特效时机用）。</summary>
+        public float SwingProgress => IsSwinging ? Mathf.Clamp01(_swingTime) : -1f;
 
         private void Update()
         {

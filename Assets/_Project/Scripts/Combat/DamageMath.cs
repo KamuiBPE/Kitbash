@@ -38,6 +38,16 @@ namespace Kitbash.Combat
             return angle <= angleDeg * 0.5f;
         }
 
+        /// <summary>
+        /// 点是否落在以 center 为圆心、radius 为半径的圆内（含边界）。
+        /// 第九轮反馈 #4：圣剑落点的攻击范围用这个圆形判定，圆心=剑尖落点，半径=十字边长的一半。
+        /// </summary>
+        public static bool InCircle(Vector2 center, float radius, Vector2 point)
+        {
+            Vector2 delta = point - center;
+            return delta.sqrMagnitude <= radius * radius;
+        }
+
         /// <summary>点是否落在以 origin 为起点、沿 dir 延伸的矩形（长 length、宽 width）内。</summary>
         public static bool InLine(Vector2 origin, Vector2 dir, float length, float width, Vector2 point)
         {

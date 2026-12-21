@@ -20,6 +20,28 @@ namespace Kitbash.Weapons
 
         public PartInstance Get(PartSlot slot) => Parts[(int)slot];
 
+        /// <summary>
+        /// 取某个装备位置上部件的武器类型（只看位置，不看 PartInstance.Slot 字段）。
+        /// 第九轮反馈 #3：恢复到策划案 5.1 / 4.1 的原始设计——四个位置各管一个招式。
+        /// </summary>
+        public WeaponType TypeAt(PartSlot slot)
+        {
+            var part = Parts[(int)slot];
+            return part != null ? part.Weapon : WeaponType.KnightSword;
+        }
+
+        /// <summary>首部决定普通攻击的动作模组。</summary>
+        public WeaponType NormalAttackType => TypeAt(PartSlot.Head);
+
+        /// <summary>中部决定重击（点按斩击 / 蓄力重击）的动作模组。</summary>
+        public WeaponType HeavyAttackType => TypeAt(PartSlot.Mid);
+
+        /// <summary>后部决定 Q 技能。</summary>
+        public WeaponType SkillQType => TypeAt(PartSlot.Rear);
+
+        /// <summary>末部决定 E 技能。</summary>
+        public WeaponType SkillEType => TypeAt(PartSlot.Tip);
+
         public void SetPart(PartSlot slot, PartInstance part)
         {
             Parts[(int)slot] = part;
