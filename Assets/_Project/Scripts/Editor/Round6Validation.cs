@@ -55,8 +55,25 @@ namespace Kitbash.EditorTools
             inv.TryAddPart(R6Part(WeaponType.Katana, PartSlot.Tip, 15, 2), false);
             inv.TryAddPart(R6Part(WeaponType.Axe, PartSlot.Tip, 25, 3), false);
             var made = inv.ForgeParts(1, 0);
-            bool invOk = made != null && inv.PartsBag[0] == made && inv.PartsBag[1] == null && !inv.IsNewPart(0);
-            if (!invOk) { fails++; Debug.LogError("[Round6Validation] 锻造应原子消耗两材料并把神器放入背包（非新获得金框）"); }
+            // 锻造只扣料：成品先由界面放在成品格，点击领取后才追加进背包（启动时背包里查不到它）。
+            bool invOk = made != null && made.IsArtifact && inv.PartsBag[0] == null && inv.PartsBag[1] == null;
+            // 领取时按原顺序压紧已有部件，神器排在已有部件之后；同一件不能重复领取。
+            inv.TryAddPart(R6Part(WeaponType.KnightSword, PartSlot.Tip, 9, 1), false);
+            inv.TryAddPart(R6Part(WeaponType.Spear, PartSlot.Tip, 12, 2), false);
+            int claimed = inv.ClaimForgedArtifact(made);
+            invOk &= claimed == 2 && inv.PartsBag[0].Weapon == WeaponType.KnightSword && inv.PartsBag[1].Weapon == WeaponType.Spear
+                && inv.PartsBag[2] == made && inv.PartsBag[3] == null && !inv.IsNewPart(2);
+            invOk &= inv.ClaimForgedArtifact(made) == -1 && inv.PartsBag[2] == made;
+            // 第二次锻造：两件新材料的武器/部位不同但同部位，成功后继续追加到已有部件（含上一件神器）后面。
+            var made2 = inv.ForgeParts(0, 1);
+            int claimed2 = inv.ClaimForgedArtifact(made2);
+            invOk &= made2 != null && made2.IsArtifact && claimed2 == 1 && inv.PartsBag[0] == made
+                && inv.PartsBag[1] == made2 && inv.PartsBag[2] == null && inv.PartsBag[3] == null;
+            if (!invOk) { fails++; Debug.LogError("[Round6Validation] 锻造扣料/点击领取追加到已有部件之后/连续二次锻造/不可重复领取不符"); }
+            // 右侧规则说明：原文本保留，并在后面追加铁砧左右格子的同种类不同武器规则。
+            bool hintOk = ForgeUI.HintText.StartsWith("因为技术力有限，无法画出所有武器排列组合之后的样子，所以放在左边的部件会作为基底，底下的格子会继承左边部件的贴图以及对应的动作模组。")
+                && ForgeUI.HintText.EndsWith("\n铁砧左右两边的格子，只能放同种类但是来自不同武器的部件，例如骑士剑·后和巨斧·后。");
+            if (!hintOk) { fails++; Debug.LogError("[Round6Validation] 锻造界面右侧规则说明缺少新追加的铁砧左右格子限制文本"); }
 
             // ---- 第六轮战斗数值 ----
             bool combat = Mathf.Abs(SpearRules.HeavyPerThrustMultiplier - 0.7f) < 1e-6f
@@ -114,11 +131,12 @@ namespace Kitbash.EditorTools
 
             // ---- 新音频：脚步短促低沉、巨斧更短更响 ----
             var axeClip = Resources.Load<AudioClip>("Audio/axe_e_crack");
-            bool audio = axeClip != null && axeClip.length > 1.75f && axeClip.length < 2.0f;
+            bool audio = axeClip != null && axeClip.length > 0.92f && axeClip.length < 1.05f;   // 第十轮：只留前半段裂地，约0.98s
             for (int i = 0; i < 5; i++)
             {
                 var step = Resources.Load<AudioClip>("Audio/footstep_" + i);
-                audio &= step != null && step.length > 0.19f && step.length < 0.24f;
+                // 第十三轮：脚步改回单次真实鞋底接触（干净、干硬），五段时长约 0.08~0.17 秒。
+                audio &= step != null && step.length > 0.07f && step.length < 0.20f;
             }
             if (!audio) { fails++; Debug.LogError("[Round6Validation] 新脚步/巨斧E资源时长不符"); }
             Debug.Log("[Round6Validation] texts10/forgeRules/AxeCurve/SpearHolyDuration/maps4=" + (mapFails == 0)

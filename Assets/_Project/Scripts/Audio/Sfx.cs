@@ -195,12 +195,16 @@ namespace Kitbash
             if (_instance != null) _instance.Play("dodge_wind", 0.9f, Random.Range(0.98f, 1.08f));
         }
 
+        /// <summary>脚步播放基量：第十四轮 1.0 → 0.5（小一半）；第十五轮再减小四分之一 → 0.5 × 0.75 = 0.375。</summary>
+        public const float FootstepVolume = 0.375f;
+
         public static void PlayFootstep()
         {
             if (_instance == null) return;
             int variant = Random.Range(0, 5);
-            // 第六轮：更扎实的低频木板“咚”声，并提高实际播放音量（默认75%滑条仍比旧版明显）。
-            _instance.PlayClip("footstep", _instance.Clip("footstep_" + variant), 0.82f, Random.Range(0.95f, 1.04f));
+            // 第十三轮：单次真实鞋底落地（干净、干硬）；第十四轮 1.0 → 0.5；第十五轮再减小四分之一 → 0.375。
+            // 素材峰值≤0.95，播放不会削波。
+            _instance.PlayClip("footstep", _instance.Clip("footstep_" + variant), FootstepVolume, Random.Range(0.95f, 1.04f));
         }
 
         /// <summary>四种小怪各用不同素材：0 近战、1 持盾、2 投弹、3 弓箭。</summary>

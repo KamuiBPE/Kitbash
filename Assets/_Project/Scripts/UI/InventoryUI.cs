@@ -740,6 +740,8 @@ namespace Kitbash.UI
         public void ClearTestPointer() => _useTestPointer = false;
         public bool TooltipVisible => _tooltipRoot != null && _tooltipRoot.activeSelf;
         public string TooltipContent => _tooltipText != null ? _tooltipText.text : string.Empty;
+        /// <summary>测试用：背包界面底部那行「攻击/生命/防御/攻速/吸血」数值文本。</summary>
+        public string StatsText => _stats != null ? _stats.text : string.Empty;
         public bool TooltipAnchoredLeft => _tooltipAnchoredLeft;
         public RectTransform TooltipRectTransform => _tooltipRoot != null ? (RectTransform)_tooltipRoot.transform : null;
         public bool ContextMenuOpen => _menuOpen;

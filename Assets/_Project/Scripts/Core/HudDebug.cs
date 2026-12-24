@@ -20,7 +20,7 @@ namespace Kitbash
         private Health _bossHealth;
         private string _info = string.Empty;
         private bool _inLobby;
-        private string _weaponInfo = string.Empty;
+        private WeaponRuntime _weapon;
         private int _gold;
         private string _prompt = string.Empty;
         private bool _dying;
@@ -69,8 +69,20 @@ namespace Kitbash
         public void SetWeapon(WeaponRuntime weapon, WeaponType type)
         {
             if (weapon == null) return;
-            // 中文物品名在 WeaponText 里，HUD 只要数值面板
-            _weaponInfo = string.Format("攻击 {0}   防御 {1}%   攻速 {2}%   吸血 {3}%",
+            _weapon = weapon;
+        }
+
+        /// <summary>测试用：左上角血条下方显示的四个面板数值文本。</summary>
+        public string WeaponStatsText => _weaponLabel != null ? _weaponLabel.text : string.Empty;
+
+        /// <summary>
+        /// 与背包界面 Stats 同一口径：攻击=5+加成攻击、防御与吸血为百分比加成、攻速=100%+加成攻速。
+        /// HUD 每帧按实时 WeaponRuntime 重新格式化，装备/镶嵌/卸下宝石后立即同步，不再停留在旧缓存。
+        /// </summary>
+        public static string FormatWeaponStats(WeaponRuntime weapon)
+        {
+            if (weapon == null) return string.Empty;
+            return string.Format("攻击 {0}   防御 {1}%   攻速 {2}%   吸血 {3}%",
                 5 + weapon.BonusAttack,
                 weapon.BonusDefensePercent,
                 100 + weapon.BonusAttackSpeedPercent,
@@ -244,8 +256,12 @@ namespace Kitbash
                 _healFill.fillAmount = Mathf.Clamp01(_combat.HealEnergy / 10f);
                 _healText.text = _combat.HealEnergy + "/10";
 
-                _weaponLabel.text = _weaponInfo;
             }
+
+            // 面板数值实时读取 WeaponRuntime（装备/宝石 Recalculate 后同一帧/下一帧就同步），与背包界面口径一致。
+            var liveWeapon = _combat != null ? _combat.Weapon : null;
+            if (liveWeapon == null) liveWeapon = _weapon;
+            if (liveWeapon != null && _weaponLabel != null) _weaponLabel.text = FormatWeaponStats(liveWeapon);
 
             // 反馈 #4：初始房（含复活后）右上角不再残留「第 N 层」
             _infoLabel.text = _inLobby ? "初始房" : _info;

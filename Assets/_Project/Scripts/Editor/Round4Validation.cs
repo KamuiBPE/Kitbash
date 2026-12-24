@@ -70,8 +70,23 @@ namespace Kitbash.EditorTools
                 && SpearRules.ThrustCountForCharge((1.5f - 0.3f) / 1.2f) == 4
                 && SpearRules.ThrustCountForCharge((1.49f - 0.3f) / 1.2f) == 3
                 && Mathf.Abs(PlayerCombat.ChargeStartTime - 0.3f) < 1e-6f && Mathf.Abs(PlayerCombat.ChargeFullSpan - 1.2f) < 1e-6f
-                && Mathf.Abs(SpearRules.AirWaveGapPixels - 8f) < 1e-6f;
+                && Mathf.Abs(SpearRules.AirWaveGapPixels - 16f) < 1e-6f;   // 第十六轮：按作者要求 V 气浪贴枪尖 16px
             if (!spear) { fails++; Debug.LogError("[Round4Validation] 长枪蓄力时间或1~4连戳分界不符"); }
+
+            // ---- 第十七轮：长枪戳刺矩形判定必须与可见“枪身+枪尖+V气浪”的包围盒一致 ----
+            // 以枪尖为原点、朝右：判定区从枪尖向后61px（8px枪柄尾端+53px枪身）到枪尖前48px（16px间隙+32px气浪），宽26px（24px气浪高+两侧1px余量）。
+            SpearRules.ThrustHitRect(Vector2.zero, Vector2.right, out Vector2 rectOrigin, out Vector2 rectDir, out float rectLen, out float rectW);
+            bool thrustRect = Mathf.Abs(SpearRules.ThrustHitLengthPixels - 109f) < 1e-4f
+                && Mathf.Abs(SpearRules.ThrustHitWidthPixels - 26f) < 1e-4f
+                && Mathf.Abs(rectOrigin.x - (-61f / 32f)) < 1e-4f && Mathf.Abs(rectOrigin.y) < 1e-4f
+                && Mathf.Abs(rectLen - 109f / 32f) < 1e-4f && Mathf.Abs(rectW - 26f / 32f) < 1e-4f
+                && DamageMath.InLine(rectOrigin, rectDir, rectLen, rectW, new Vector2(48f / 32f, 12.5f / 32f))
+                && DamageMath.InLine(rectOrigin, rectDir, rectLen, rectW, new Vector2(-8f / 32f, -12.5f / 32f))
+                && DamageMath.InLine(rectOrigin, rectDir, rectLen, rectW, new Vector2(0f, 0f))
+                && !DamageMath.InLine(rectOrigin, rectDir, rectLen, rectW, new Vector2(48.5f / 32f, 0f))
+                && !DamageMath.InLine(rectOrigin, rectDir, rectLen, rectW, new Vector2(0f, 20f / 32f))
+                && !DamageMath.InLine(rectOrigin, rectDir, rectLen, rectW, new Vector2(-75f / 32f, 0f));
+            if (!thrustRect) { fails++; Debug.LogError("[Round4Validation] 长枪戳刺矩形判定尺寸/范围与枪身+V气浪包围盒不一致"); }
 
             // ---- Q 光环/图标主题色 ----
             bool colors = WeaponTheme.QColor(WeaponType.KnightSword).r >= 0.99f && WeaponTheme.QColor(WeaponType.KnightSword).g > 0.7f && WeaponTheme.QColor(WeaponType.KnightSword).b < 0.2f

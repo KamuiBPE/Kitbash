@@ -47,6 +47,10 @@ namespace Kitbash.Weapons
             Vector2 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : _aim;
             return transform.position + (Vector3)(dir * BladeLength);
         }
+        /// <summary>武器挂点（旋转轴=末件中心）在“未突刺/未挥动”时的静止世界坐标（长枪矩形判定的起点基准）。</summary>
+        public Vector3 RestPivotWorld => transform.parent != null
+            ? transform.parent.TransformPoint(_basePosition)
+            : transform.position - (transform.localPosition - _basePosition);
         /// <summary>武器处于静止挂点（没在前后突刺位移）时，沿给定瞄准方向的刀尖世界坐标；太刀E剑气由此出发。</summary>
         public Vector3 RestBladeTipWorld(Vector2 direction)
         {

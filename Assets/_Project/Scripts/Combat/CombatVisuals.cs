@@ -153,9 +153,11 @@ namespace Kitbash.Combat
 
         /// <summary>
         /// 长枪快速前刺时枪尖前方的小型 V 形气浪：尖端朝外（+X 对齐鼠标方向），白芯、浅冰蓝外缘、淡灰蓝投影。
-        /// 精灵 pivot 放在最靠后的凹面边缘，调用方把 transform 放在「枪尖 + 方向×8px」，即可保证整个效果从尖端前方8px处起笔。
+        /// 精灵 pivot 放在最靠后的边缘；调用方把 transform 放在「枪尖 + 方向×16px」。
+        /// 传入 currentTipWorld 时气浪在存活期间每帧跟随枪尖（枪身前刺/收回都保持 16px），不再被收回的枪甩在远处。
         /// </summary>
-        public static GameObject SpearAirWave(Vector2 spearTipWorld, Vector2 direction, float duration = SpearRules.AirWaveDuration)
+        public static GameObject SpearAirWave(Vector2 spearTipWorld, Vector2 direction, float duration = SpearRules.AirWaveDuration,
+            System.Func<Vector2> currentTipWorld = null)
         {
             Vector2 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector2.right;
             if (_spearAirWaveSprite == null) _spearAirWaveSprite = BuildSpearAirWaveSprite();
@@ -170,6 +172,9 @@ namespace Kitbash.Combat
             info.SpearTipWorld = spearTipWorld;
             info.AnchorWorld = go.transform.position;
             info.Direction = dir;
+            info.CurrentTipWorld = spearTipWorld;
+            info.CurrentAnchorWorld = go.transform.position;
+            info.CurrentTipProvider = currentTipWorld;
             FadeAndDestroy(go, sr, Mathf.Max(0.05f, duration));
             return go;
         }
@@ -725,12 +730,32 @@ namespace Kitbash.Combat
         }
     }
 
-    /// <summary>长枪V形气浪的生成参数（自动化验收：起点必在枪尖前方8px、+X必对齐瞄准方向）。</summary>
+    /// <summary>
+    /// 长枪V形气浪的生成参数（自动化验收：生成时在枪尖前方16px、+X对齐瞄准方向）。
+    /// SpearTipWorld/AnchorWorld/GapPixels 记录生成瞬间的值；CurrentTipWorld/CurrentAnchorWorld/CurrentGapPixels 是每帧跟随后的实时值。
+    /// </summary>
     public class SpearAirWaveInfo : MonoBehaviour
     {
         public Vector2 SpearTipWorld { get; set; }
         public Vector2 AnchorWorld { get; set; }
         public Vector2 Direction { get; set; }
         public float GapPixels => Vector2.Dot(AnchorWorld - SpearTipWorld, Direction) * PixelArt.PPU;
+
+        public System.Func<Vector2> CurrentTipProvider { get; set; }
+        public Vector2 CurrentTipWorld { get; set; }
+        public Vector2 CurrentAnchorWorld { get; set; }
+        /// <summary>当前帧气浪后缘锚点与枪尖的实际距离（游戏像素）。</summary>
+        public float CurrentGapPixels => Vector2.Dot(CurrentAnchorWorld - CurrentTipWorld, Direction) * PixelArt.PPU;
+
+        // LateUpdate：等 WeaponView.Update 把枪身本帧的前刺/收回位移写完后再贴合枪尖。
+        private void LateUpdate()
+        {
+            if (CurrentTipProvider == null) return;
+            Vector2 tip = CurrentTipProvider();
+            Vector2 anchor = tip + Direction * SpearRules.AirWaveGapWorld;
+            transform.position = new Vector3(anchor.x, anchor.y, transform.position.z);
+            CurrentTipWorld = tip;
+            CurrentAnchorWorld = anchor;
+        }
     }
 }

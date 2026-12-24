@@ -13,7 +13,7 @@ namespace Kitbash
     {
         public const float HintX = 392f, HintY = 62f, HintWidth = 230f, HintHeight = 214f;
         public const string HintText =
-            "因为技术力有限，无法画出所有武器排列组合之后的样子，所以放在左边的部件会作为基底，底下的格子会继承左边部件的贴图以及对应的动作模组。";
+            "因为技术力有限，无法画出所有武器排列组合之后的样子，所以放在左边的部件会作为基底，底下的格子会继承左边部件的贴图以及对应的动作模组。\n铁砧左右两边的格子，只能放同种类但是来自不同武器的部件，例如骑士剑·后和巨斧·后。";
         private static readonly float[] CellX = { 74f, 99f, 123f, 147f, 171f, 195f };
         private static readonly float[] CellY = { 42f, 66f, 90f, 114f, 138f, 162f, 186f, 210f, 234f, 258f };
         private const float LeftSlotX = 259f, LeftSlotY = 131f, RightSlotX = 365f, RightSlotY = 131f, OutSlotX = 312f, OutSlotY = 211f;
@@ -28,11 +28,17 @@ namespace Kitbash
         private TMP_Text _goldLabel, _costLabel, _hintLabel, _tipText;
         private Button _forgeButton;
         private readonly Image[] _gridIcons = new Image[InventoryModel.BagSize];
+        private readonly Image[] _gridHovers = new Image[InventoryModel.BagSize];
+        private readonly Image[] _gridArtifacts = new Image[InventoryModel.BagSize];
         private Image _leftIcon, _rightIcon, _outIcon, _redOverlay, _leftActive, _rightActive;
+        private Image _outHover;
+        private int _hoverGrid = -1;
         private int _leftIndex = -1, _rightIndex = -1;
         private InputSide _active = InputSide.Left;
         private PartInstance _forged;
         private string _tipContent = string.Empty;
+        private bool _useTestPointer;
+        private Vector2 _testPointerCanvas;
         public static bool AnyOpen { get; private set; }
 
         public bool IsOpen => _open;
@@ -50,6 +56,7 @@ namespace Kitbash
         public string CostText => _costLabel != null ? _costLabel.text : string.Empty;
         public string GoldText => _goldLabel != null ? _goldLabel.text : string.Empty;
         public bool RedOverlayVisible => _redOverlay != null && _redOverlay.gameObject.activeSelf;
+        public bool OutputHoverHighlighted => _outHover != null && _outHover.gameObject.activeSelf;
         public float OutputIconAlpha => _outIcon != null ? _outIcon.color.a : 0f;
         public Color OutputOverlayColor => _redOverlay != null ? _redOverlay.color : Color.clear;
         public Sprite OutputSprite => _outIcon != null ? _outIcon.sprite : null;
@@ -58,6 +65,12 @@ namespace Kitbash
         public RectTransform ForgeButtonRect => _forgeButton != null ? (RectTransform)_forgeButton.transform : null;
         public RectTransform HintRect => _hintLabel != null ? (RectTransform)_hintLabel.transform.parent : null;
         public Texture LayoutTexture { get; private set; }
+        public int HoverGridIndex => _hoverGrid;
+        public bool IsGridIconVisible(int index) => index >= 0 && index < _gridIcons.Length && _gridIcons[index].enabled;
+        public bool IsGridHoverHighlighted(int index) => index >= 0 && index < _gridHovers.Length
+            && _gridHovers[index] != null && _gridHovers[index].gameObject.activeSelf;
+        public bool IsGridArtifactHighlighted(int index) => index >= 0 && index < _gridArtifacts.Length
+            && _gridArtifacts[index] != null && _gridArtifacts[index].gameObject.activeSelf;
 
         public void Bind(InventoryModel model, GameBootstrap boot)
         {
@@ -111,6 +124,32 @@ namespace Kitbash
                 icon.raycastTarget = false;
                 icon.preserveAspect = true;
                 _gridIcons[i] = icon;
+
+                // 悬停白光：与背包界面同款圆角高亮框（白色边框 + 半透明内填充），不挡图标、不接收射线。
+                var hoverRt = UIBuilder.Node(cell, "Hover");
+                UIRoot.Stretch(hoverRt);
+                var hover = hoverRt.gameObject.AddComponent<Image>();
+                hover.sprite = UISprites.RoundedHighlight(16);
+                hover.type = Image.Type.Simple;
+                hover.color = Color.white;
+                hover.raycastTarget = false;
+                hover.gameObject.SetActive(false);
+                _gridHovers[i] = hover;
+
+                // 神器的常驻红色滤镜：成品领取回到部件背包后，在锻造界面的格子里也能一眼认出。
+                var artifactRt = UIBuilder.Node(cell, "ArtifactHighlight");
+                UIRoot.Stretch(artifactRt);
+                var artifactGlow = artifactRt.gameObject.AddComponent<Image>();
+                artifactGlow.sprite = UISprites.RoundedHighlight(16);
+                artifactGlow.type = Image.Type.Simple;
+                artifactGlow.color = InventoryUI.ArtifactRed;
+                artifactGlow.raycastTarget = false;
+                artifactGlow.gameObject.SetActive(false);
+                _gridArtifacts[i] = artifactGlow;
+
+                var cellHover = cell.gameObject.AddComponent<UiHoverTarget>();
+                cellHover.OnHoverEnter = () => OnGridHover(index);
+                cellHover.OnHoverExit = () => { if (_hoverGrid == index) HideTip(); };
             }
 
             _leftIcon = BuildSlot(artRt, "LeftMaterialSlot", LeftSlotX, LeftSlotY, InputSide.Left, out _leftActive);
@@ -194,6 +233,21 @@ namespace Kitbash
                 hit.color = new Color(0f, 0f, 0f, 0f);
                 hit.raycastTarget = true;
                 hit.transform.SetAsFirstSibling();
+                // 成品格可点击领取：点击后神器离开成品格、追加到部件背包已有部件之后。
+                var btn = slot.gameObject.AddComponent<Button>();
+                btn.targetGraphic = hit;
+                btn.transition = Selectable.Transition.None;
+                btn.onClick.AddListener(OnOutputClicked);
+
+                var outHoverRt = UIBuilder.Node(slot, "Hover");
+                UIRoot.Stretch(outHoverRt);
+                var outHover = outHoverRt.gameObject.AddComponent<Image>();
+                outHover.sprite = UISprites.RoundedHighlight(16);
+                outHover.type = Image.Type.Simple;
+                outHover.color = Color.white;
+                outHover.raycastTarget = false;
+                outHover.gameObject.SetActive(false);
+                _outHover = outHover;
             }
             return icon;
         }
@@ -219,6 +273,7 @@ namespace Kitbash
             _leftIndex = _rightIndex = -1;
             _forged = null;
             _active = InputSide.Left;
+            _hoverGrid = -1;
             _open = true;
             AnyOpen = true;
             Time.timeScale = 0f;
@@ -232,6 +287,8 @@ namespace Kitbash
             if (!_open) return;
             _open = false;
             AnyOpen = false;
+            // 关闭界面时成品格若还有未领取的神器，自动放回背包，避免吞掉已付费的成品。
+            if (_forged != null && _model != null) _model.ClaimForgedArtifact(_forged);
             _leftIndex = _rightIndex = -1;
             _forged = null;
             Time.timeScale = 1f;
@@ -257,13 +314,16 @@ namespace Kitbash
         public void TestClickCell(int index) => OnGridClicked(index);
         public void TestClickSlot(InputSide side) => OnInputClicked(side);
         public void TestClickForge() { if (_forgeButton != null && _forgeButton.interactable) _forgeButton.onClick.Invoke(); }
+        public void TestClickOutput() => OnOutputClicked();
+        public void TestHoverGrid(int index) => OnGridHover(index);
 
         private void OnGridClicked(int index)
         {
             if (!_open || _model == null) return;
+            // 成品还在成品格时先领取成品；未领取前不能清掉它去开下一炉。
+            if (_forged != null) return;
             var part = _model.PartsBag[index];
             if (!ArtifactForgeRules.CanUseAsMaterial(part) || IsStaged(index)) return;
-            if (_forged != null) _forged = null;   // 已获得的上一个神器保留在背包；底部预览开始下一炉
             if (_active == InputSide.Left)
             {
                 var right = Staged(_rightIndex);
@@ -278,13 +338,14 @@ namespace Kitbash
                 _rightIndex = index;
                 if (_leftIndex < 0) _active = InputSide.Left;
             }
+            HideTip();
             Refresh();
         }
 
         private void OnInputClicked(InputSide side)
         {
             if (!_open) return;
-            if (_forged != null) _forged = null;
+            if (_forged != null) return;   // 先点击成品领取，再重新选择投入侧
             if (side == InputSide.Left)
             {
                 if (_leftIndex >= 0) _leftIndex = -1;
@@ -314,9 +375,24 @@ namespace Kitbash
             _forged = made;
             _leftIndex = _rightIndex = -1;
             _active = InputSide.Left;
+            _hoverGrid = -1;
             HideTip();
             Refresh();
             Debug.Log("[Forge] forged " + WeaponText.ArtifactName(made) + " cost=" + ArtifactForgeRules.Cost + " goldLeft=" + _boot.Gold);
+        }
+
+        /// <summary>点击成品格里的成品：从成品格消失并追加到部件背包已有部件之后；随后可以开始下一炉锻造。</summary>
+        private void OnOutputClicked()
+        {
+            if (!_open || _model == null) return;
+            if (_forged == null) return;   // 虚影只是预览，不能领取
+            var made = _forged;
+            int bagIndex = _model.ClaimForgedArtifact(made);
+            if (bagIndex < 0) return;
+            _forged = null;
+            HideTip();
+            Refresh();
+            Debug.Log("[Forge] claimed " + WeaponText.ArtifactName(made) + " bagIndex=" + bagIndex);
         }
 
         private void Refresh()
@@ -325,11 +401,15 @@ namespace Kitbash
             for (int i = 0; i < _gridIcons.Length; i++)
             {
                 var part = _model.PartsBag[i];
-                bool show = ArtifactForgeRules.CanUseAsMaterial(part) && !IsStaged(i);
+                // 锻造界面的部件背包显示全部部件（含已领取的神器）；神器只能看/不能当材料。
+                bool show = part != null && !IsStaged(i);
                 var icon = _gridIcons[i];
                 icon.enabled = show;
                 icon.sprite = show ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16) : null;
                 icon.color = Color.white;
+                bool artGlow = show && part.IsArtifact;
+                if (_gridArtifacts[i] != null && _gridArtifacts[i].gameObject.activeSelf != artGlow)
+                    _gridArtifacts[i].gameObject.SetActive(artGlow);
             }
             SetSlot(_leftIcon, _leftActive, _leftIndex, InputSide.Left, false);
             SetSlot(_rightIcon, _rightActive, _rightIndex, InputSide.Right, false);
@@ -349,6 +429,8 @@ namespace Kitbash
             if (_costLabel != null) _costLabel.color = (_boot != null && _boot.Gold >= ArtifactForgeRules.Cost) ? UISprites.Accent : new Color(1f, 0.38f, 0.32f, 1f);
             if (_goldLabel != null) _goldLabel.text = "金币 " + (_boot != null ? _boot.Gold : 0);
             if (_hintLabel != null) _hintLabel.text = HintText;
+            if (_outHover != null && display == null && _outHover.gameObject.activeSelf) _outHover.gameObject.SetActive(false);
+            ApplyHoverHighlights();
         }
 
         private void SetSlot(Image icon, Image activeFrame, int index, InputSide side, bool ghost)
@@ -366,16 +448,39 @@ namespace Kitbash
             if (part != null) ShowTip(WeaponText.PartTooltip(part)); else HideTip();
         }
 
+        /// <summary>悬停部件背包格：显示与背包界面一致的白色高亮和部件/神器介绍；格子为空或被暂存时不显示。</summary>
+        private void OnGridHover(int index)
+        {
+            if (!_open || _model == null || index < 0 || index >= InventoryModel.BagSize) { HideTip(); return; }
+            var part = _model.PartsBag[index];
+            if (part == null || IsStaged(index)) { HideTip(); return; }
+            _hoverGrid = index;
+            ApplyHoverHighlights();
+            ShowTip(WeaponText.PartTooltip(part));
+        }
+
+        private void ApplyHoverHighlights()
+        {
+            for (int i = 0; i < _gridHovers.Length; i++)
+            {
+                if (_gridHovers[i] == null) continue;
+                bool on = _open && i == _hoverGrid && _model != null && _model.PartsBag[i] != null && !IsStaged(i);
+                if (_gridHovers[i].gameObject.activeSelf != on) _gridHovers[i].gameObject.SetActive(on);
+            }
+        }
+
         private void OnOutputHover()
         {
             var display = _forged != null ? _forged : PreviewArtifact;
-            if (display != null) ShowTip(WeaponText.PartTooltip(display)); else HideTip();
+            if (display == null) { HideTip(); return; }
+            if (_outHover != null) _outHover.gameObject.SetActive(true);
+            ShowTip(WeaponText.PartTooltip(display));
         }
 
         private void ShowTip(string text)
         {
             if (_tipRoot == null) return;
-            Vector2 c = UIRoot.ScreenToCanvas(Input.mousePosition);
+            Vector2 c = PointerCanvas();
             _tipText.text = text;
             _tipContent = text;
             _tipText.ForceMeshUpdate();
@@ -391,10 +496,25 @@ namespace Kitbash
             _tipRoot.SetActive(true);
         }
 
+        private Vector2 PointerCanvas()
+        {
+            return _useTestPointer ? _testPointerCanvas : UIRoot.ScreenToCanvas(Input.mousePosition);
+        }
+
+        /// <summary>测试用：注入 Canvas（左上原点）鼠标坐标，让悬停提示框的位置可复现；实际游玩不调用。</summary>
+        public void SetTestPointerCanvas(Vector2 canvasPosition)
+        {
+            _useTestPointer = true;
+            _testPointerCanvas = canvasPosition;
+        }
+        public void ClearTestPointer() => _useTestPointer = false;
+
         private void HideTip()
         {
             _tipContent = string.Empty;
             if (_tipRoot != null) _tipRoot.SetActive(false);
+            if (_hoverGrid != -1) { _hoverGrid = -1; ApplyHoverHighlights(); }
+            if (_outHover != null && _outHover.gameObject.activeSelf) _outHover.gameObject.SetActive(false);
         }
 
         private void OnDisable()
@@ -407,6 +527,7 @@ namespace Kitbash
             // 走与悬停回调相同的文本生成；指针坐标直接作为候选位置验证边界。
             var display = _forged != null ? _forged : PreviewArtifact;
             if (display == null) { HideTip(); return; }
+            if (_outHover != null) _outHover.gameObject.SetActive(true);
             ShowTipAt(WeaponText.PartTooltip(display), canvasPointer);
         }
         private void ShowTipAt(string text, Vector2 c)

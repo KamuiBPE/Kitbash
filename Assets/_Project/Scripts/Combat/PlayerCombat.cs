@@ -397,9 +397,10 @@ namespace Kitbash.Combat
                 Sfx.PlayWeaponSwing();
                 if (View != null) View.PlayThrust(dir, 0.9f, thrust);
                 yield return new WaitForSeconds(thrustHalf);
-                HitSector(dir, p.Radius, p.Arc, 0.7f, false);
+                // 第十七轮：长枪戳刺改为与可见“枪身+枪尖+V气浪”包围盒一致的矩形判定（不再用扇形）。
+                HitSpearThrust(dir, 0.7f, false);
                 EchoSecondaryNormalHit(dir, step);
-                // 枪尖伸到最前的一瞬，在枪尖前方8px划出朝瞄准方向的V形气浪。
+                // 枪尖伸到最前的一瞬，在枪尖前方16px划出朝瞄准方向的V形气浪（之后随枪尖收回一起移动）。
                 SpawnSpearThrustWave(dir);
                 yield return new WaitForSeconds(thrust - thrustHalf);
             }
@@ -522,13 +523,19 @@ namespace Kitbash.Combat
             _heavyRoutine = null;
         }
 
-        /// <summary>在武器此刻前伸到的枪尖前方生成V形气浪（内部方法保证8px空隙与朝鼠标方向）。</summary>
+        /// <summary>
+        /// 在武器此刻前伸到的枪尖前方16px生成V形气浪；传入枪尖实时查询，气浪存活期间每帧跟随枪尖，
+        /// 枪身收回时不会被落下（内部方法保证16px空隙与朝鼠标方向）。
+        /// </summary>
         private void SpawnSpearThrustWave(Vector2 dir)
         {
-            Vector2 tip = View != null
-                ? (Vector2)View.BladeTipWorldAlong(dir)
-                : (Vector2)transform.position + dir.normalized * 1.65625f;
-            CombatVisuals.SpearAirWave(tip, dir);
+            Vector2 d = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector2.right;
+            var view = View;
+            Vector2 tip = view != null
+                ? (Vector2)view.BladeTipWorldAlong(d)
+                : (Vector2)transform.position + d * 1.65625f;
+            System.Func<Vector2> tipProvider = view != null ? (System.Func<Vector2>)(() => view.BladeTipWorldAlong(d)) : null;
+            CombatVisuals.SpearAirWave(tip, d, SpearRules.AirWaveDuration, tipProvider);
         }
 
         /// <summary>
@@ -547,9 +554,8 @@ namespace Kitbash.Combat
                 Sfx.PlaySpearThrust();   // 每一枪的破空气浪声；与太刀E一样逐拍出现
                 yield return new WaitForSeconds(half);
 
-                // 枪到最前：直线判定只朝指针方向，不含任何扇形偏移；每枪沿用旧蓄力四连刺的60%。
-                HitLine(transform.position, dir, SpearRules.HeavyThrustReach, SpearRules.HeavyHitWidth,
-                    SpearRules.HeavyPerThrustMultiplier, true);
+                // 枪到最前：矩形判定只朝指针方向，完全按可见“枪身+枪尖+V气浪”的包围盒；每枪沿用70%。
+                HitSpearThrust(dir, SpearRules.HeavyPerThrustMultiplier, true);
                 SpawnSpearThrustWave(dir);
                 if (echoSecondaryTap && i == 0) EchoSecondaryTapHeavy(dir);
                 Debug.Log(string.Format("[Spear] thrust#{0}/{1} t={2:F3}s dir=({3:F2},{4:F2}) playerMoved=0",
@@ -808,7 +814,8 @@ namespace Kitbash.Combat
             if (rb != null) rb.position = end; else transform.position = end;
             if (!airWaveSpawned) SpawnSpearThrustWave(dir);
 
-                HitLine(start, dir, moved + 1.2f, 1.4f, SpearRules.HolyDashMultiplier, true);
+                // 第十七轮：圣枪冲刺扫过的整条“枪身+枪尖+V气浪”轨迹用同一个矩形判定包住。
+                HitSpearHolyDash(start, dir, moved, 1.2f, SpearRules.HolyDashMultiplier);
             yield return new WaitForSeconds(0.12f);
         }
 
@@ -896,6 +903,40 @@ namespace Kitbash.Combat
         private void HitLine(Vector2 origin, Vector2 dir, float length, float width, float mult, bool heavy)
         {
             HitTargets(t => DamageMath.InLine(origin, dir, length, width, t.transform.position), mult, heavy);
+        }
+
+        /// <summary>
+        /// 第十七轮：长枪主招戳刺的矩形命中判定，完全按当前可见特效包围盒：
+        /// 取命中瞬间的枪尖世界坐标（含此刻前刺位移，与生成/跟随 V 气浪的枪尖同一套计算），
+        /// 由 SpearRules.ThrustHitRect 给出“枪柄尾端 → V 气浪最前端”的矩形（长 109px、宽 26px）。
+        /// </summary>
+        private void HitSpearThrust(Vector2 dir, float mult, bool heavy)
+        {
+            Vector2 d = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector2.right;
+            Vector2 tip = View != null
+                ? (Vector2)View.BladeTipWorldAlong(d)
+                : (Vector2)transform.position + new Vector2(10f / 32f, -3f / 32f) + d * WeaponView.BladeLength;
+            SpearRules.ThrustHitRect(tip, d, out Vector2 origin, out Vector2 rectDir, out float length, out float width);
+            HitLine(origin, rectDir, length, width, mult, heavy);
+        }
+
+        /// <summary>
+        /// 圣枪形态冲刺戳刺：枪身与 V 气浪在整个冲刺过程中扫过一条矩形轨迹。
+        /// 起点 = 冲刺起点处的枪柄最尾端（武器静止挂点 - 8px），终点要包住两种最远情况：
+        /// ① 冲刺结束时“枪尖+48px 气浪最前端”；② 冲刺中点气浪刚生成时（玩家走到一半、武器前伸到最满）的气浪最前端。
+        /// 宽度与普通戳刺同一矩形宽度（26px）。
+        /// </summary>
+        private void HitSpearHolyDash(Vector2 start, Vector2 dir, float moved, float lungeWorld, float mult)
+        {
+            Vector2 d = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector2.right;
+            Vector2 baseOffset = View != null
+                ? (Vector2)View.RestPivotWorld - (Vector2)transform.position
+                : new Vector2(10f / 32f, -3f / 32f);
+            Vector2 origin = start + baseOffset - d * (SpearRules.WeaponTailPixels / PixelArt.PPU);
+            float lengthByEnd = moved + SpearRules.ThrustHitLengthWorld;
+            float lengthByMid = moved * 0.5f + lungeWorld + SpearRules.ThrustHitLengthWorld;
+            float length = Mathf.Max(lengthByEnd, lengthByMid);
+            HitLine(origin, d, length, SpearRules.ThrustHitWidthWorld, mult, true);
         }
 
         private void HitTargets(System.Func<CombatTarget, bool> filter, float mult, bool heavy)

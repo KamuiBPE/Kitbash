@@ -180,8 +180,9 @@ namespace Kitbash.Weapons
         }
 
         /// <summary>
-        /// 神器锻造的原子扣料：仅接受背包中两件同部位、不同武器且非神器的部件；消耗两件，产出神器放入背包。
-        /// 先完整验证再改动，失败不会吞材料或宝石。成品不算“新获得”金框，而是由常驻红色神器滤镜标识。
+        /// 神器锻造的原子扣料：仅接受背包中两件同部位、不同武器且非神器的部件；消耗两件，返回新神器。
+        /// 先完整验证再改动，失败不会吞材料或宝石。新神器先由锻造界面放进成品格，玩家点击成品后才通过
+        /// <see cref="ClaimForgedArtifact"/> 写入背包（追加在已有部件之后），避免界面关闭/重复锻造时丢失成品。
         /// </summary>
         public PartInstance ForgeParts(int leftIndex, int rightIndex)
         {
@@ -200,13 +201,6 @@ namespace Kitbash.Weapons
             PartsBag[rightIndex] = null;
             _newPartFlags[leftIndex] = false;
             _newPartFlags[rightIndex] = false;
-            if (!TryAddPart(artifact, false))
-            {
-                // 两格刚刚已空出来，理论上不可能失败；若失败则完整回滚。
-                PartsBag[leftIndex] = left;
-                PartsBag[rightIndex] = right;
-                return null;
-            }
             for (int g = 0; g < overflow.Count; g++)
             {
                 for (int i = 0; i < BagSize; i++)
@@ -218,6 +212,27 @@ namespace Kitbash.Weapons
                 }
             }
             return artifact;
+        }
+
+        /// <summary>
+        /// 领取锻造成品：先按原顺序把背包里已有的部件向索引 0 压紧，再把神器接在最后一件已有部件后面
+        /// （不标记“新获得”金框，由常驻红色神器滤镜标识）。返回写入的背包索引；
+        /// 神器为空、不是神器、已经领取过或背包已满时返回 -1，且不改动背包。
+        /// </summary>
+        public int ClaimForgedArtifact(PartInstance artifact)
+        {
+            if (artifact == null || !artifact.IsArtifact) return -1;
+            for (int i = 0; i < BagSize; i++)
+                if (ReferenceEquals(PartsBag[i], artifact)) return -1;   // 同一件神器不能重复领取
+            CompactPartsBag();
+            for (int i = 0; i < BagSize; i++)
+            {
+                if (PartsBag[i] != null) continue;
+                PartsBag[i] = artifact;
+                _newPartFlags[i] = false;
+                return i;
+            }
+            return -1;
         }
 
         /// <summary>指定背包格里的部件是否是本次打开时要高亮的“新获得”物品。</summary>

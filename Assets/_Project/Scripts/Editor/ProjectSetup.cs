@@ -46,11 +46,12 @@ namespace Kitbash.EditorTools
             PlayerSettings.visibleInBackground = false;
             PlayerSettings.usePlayerLog = true;
 
-            // 本 Demo 不需要按键重绑定，使用旧版 Input Manager 即可
-            ApplyActiveInputHandler(0);
+            // 本 Demo 的玩法代码仍使用旧版 Input.*，同时安装 Input System 并启用 Both（2）：
+            // 保留现有键鼠/UI/自动化测试行为，又不再只依赖已弃用的旧输入后端。
+            ApplyActiveInputHandler(2);
         }
 
-        /// <summary>直接改 ProjectSettings.asset 的 activeInputHandler 字段（0 = 旧版 Input Manager）。</summary>
+        /// <summary>直接改 ProjectSettings.asset 的 activeInputHandler 字段（0 = 旧版，1 = 新 Input System，2 = Both）。</summary>
         private static void ApplyActiveInputHandler(int handler)
         {
             var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");

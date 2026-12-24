@@ -345,7 +345,7 @@ namespace Kitbash
             Round4Expect(allQHudOk, "四把Q主题呈现、液态时间提示与悬停文本框应全部通过");
 
             // ============================================================
-            // E. 长枪蓄力重击：0.3s起蓄，1/2/3/4连戳随蓄力递增；原地、每条V气浪朝指针并在枪尖前8px
+            // E. 长枪蓄力重击：0.3s起蓄，1/2/3/4连戳随蓄力递增；原地、每条V气浪朝指针并在枪尖前16px（存活期间跟随枪尖）
             // ============================================================
             float[] holdSeconds = { 0.36f, 0.78f, 1.18f, 1.55f };
             int[] expectThrusts = { 1, 2, 3, 4 };
@@ -410,7 +410,7 @@ namespace Kitbash
                 {
                     var w = waves[i];
                     directionOk &= Vector2.Dot(w.Direction, Vector2.right) > 0.9999f
-                        && Mathf.Abs(w.GapPixels - 8f) < 0.02f
+                        && Mathf.Abs(w.GapPixels - SpearRules.AirWaveGapPixels) < 0.02f
                         && w.SpearTipWorld.x > restTipSpear.x + 0.85f
                         && Mathf.Abs(w.SpearTipWorld.y - restTipSpear.y) < 0.01f
                         && Mathf.Abs(w.AnchorWorld.y - restTipSpear.y) < 0.01f;
@@ -422,7 +422,7 @@ namespace Kitbash
                     && recoveringAfter && Mathf.Abs(cycleElapsed - (expectThrusts[sc] * SpearRules.HeavyThrustBeat + 0.3f)) < 0.07f;
                 allSpearCharges &= ok;
                 Round4Expect(ok, "长枪蓄力重击" + expectThrusts[sc] + "连戳：原地/次数/V气浪/定向/每枪60%/节奏与独立后摇应正确");
-                Debug.Log(string.Format("[Round4Test] E spearCharge{0}: held={1:F3}s ratio={2:F3}→thrusts={3} expected={4} | Vwaves={5} gap8px={6} aimRight={7} sfxThrust+{8} | damage={9} expected {10}x{11} | active={12:F3}s expected~{13:F3}s recoveryAfterActive={14} totalCycle={15:F3}s | playerDrift={16:F5}u",
+                Debug.Log(string.Format("[Round4Test] E spearCharge{0}: held={1:F3}s ratio={2:F3}→thrusts={3} expected={4} | Vwaves={5} gap16px={6} aimRight={7} sfxThrust+{8} | damage={9} expected {10}x{11} | active={12:F3}s expected~{13:F3}s recoveryAfterActive={14} totalCycle={15:F3}s | playerDrift={16:F5}u",
                     expectThrusts[sc], heldActual, ratioActual, trackedCount, expectedCount, effectsSeen, directionOk, directionOk,
                     spearSfxDelta, drop, expectThrusts[sc], perThrust, activeElapsed, expectThrusts[sc] * SpearRules.HeavyThrustBeat,
                     recoveringAfter, cycleElapsed, maxPlayerDrift));
@@ -457,7 +457,7 @@ namespace Kitbash
                     if (info != null)
                     {
                         tapWaves++;
-                        tapGapDir &= Mathf.Abs(info.GapPixels - 8f) < 0.02f && Vector2.Dot(info.Direction, Vector2.right) > 0.9999f;
+                        tapGapDir &= Mathf.Abs(info.GapPixels - SpearRules.AirWaveGapPixels) < 0.02f && Vector2.Dot(info.Direction, Vector2.right) > 0.9999f;
                     }
                 }
                 tapLastId = vid;
@@ -469,12 +469,12 @@ namespace Kitbash
             int tapSfxDelta = Round2SfxCount("spear_thrust") - sfxTap0;
             bool tapOk = tapStarted && tapWaves == 1 && tapGapDir && tapDrop == tapExpected && tapSfxDelta == 1
                 && tapDrift < 0.001f && tapActive >= 0.17f && tapActive <= 0.24f && tapRecovering;
-            Round4Expect(tapOk, "长枪右键快速点按重击也应为一记原地直线点戳，并在枪尖前8px生成V气浪");
-            Debug.Log(string.Format("[Round4Test] E spearQuickTap: active={0} Vwaves={1} gap8pxAndDirection={2} sfxThrust+{3} damage={4} expected={5} playerDrift={6:F5}u duration={7:F3}s recoveringAfter={8}",
+            Round4Expect(tapOk, "长枪右键快速点按重击也应为一记原地直线点戳，并在枪尖前16px生成V气浪");
+            Debug.Log(string.Format("[Round4Test] E spearQuickTap: active={0} Vwaves={1} gap16pxAndDirection={2} sfxThrust+{3} damage={4} expected={5} playerDrift={6:F5}u duration={7:F3}s recoveringAfter={8}",
                 tapStarted, tapWaves, tapGapDir, tapSfxDelta, tapDrop, tapExpected, tapDrift, tapActive, tapRecovering));
             yield return Round3WaitIdle(combat);
 
-            // 普攻前两段也是直线戳刺：每一枪同样在枪尖前8px生成V气浪，不是旧黄色细条。
+            // 普攻前两段也是直线戳刺：每一枪同样在枪尖前16px生成V气浪，不是旧黄色细条。
             Round4Prepare(WeaponType.Spear, dummy, dummyHome, attackPos);
             combat.SetTestAim((Vector2)attackPos + Vector2.right * 40f);
             dummy.transform.position = (Vector2)attackPos + Vector2.right * 1.05f;
@@ -496,13 +496,13 @@ namespace Kitbash
                     if (info != null)
                     {
                         normalWaves++;
-                        normalGapOk &= Mathf.Abs(info.GapPixels - 8f) < 0.02f && Vector2.Dot(info.Direction, Vector2.right) > 0.9999f;
+                        normalGapOk &= Mathf.Abs(info.GapPixels - SpearRules.AirWaveGapPixels) < 0.02f && Vector2.Dot(info.Direction, Vector2.right) > 0.9999f;
                     }
                 }
                 normLastId = vid;
             }
-            Round4Expect(normalWaves == 1 && normalGapOk, "长枪普攻戳刺应在枪尖前方8px生成朝鼠标的V形气浪");
-            Debug.Log(string.Format("[Round4Test] E spearNormalThrust: Vwaves={0} gap8pxAndDirection={1}", normalWaves, normalGapOk));
+            Round4Expect(normalWaves == 1 && normalGapOk, "长枪普攻戳刺应在枪尖前方16px生成朝鼠标的V形气浪");
+            Debug.Log(string.Format("[Round4Test] E spearNormalThrust: Vwaves={0} gap16pxAndDirection={1}", normalWaves, normalGapOk));
             yield return Round3WaitIdle(combat);
 
             // 圣枪形态冲刺攻击：同样只生成新的枪尖V气浪，旧的黄色细长Wave不再出现。
@@ -530,14 +530,14 @@ namespace Kitbash
                     if (info != null)
                     {
                         dashWaves++;
-                        dashGapOk &= Mathf.Abs(info.GapPixels - 8f) < 0.02f && Vector2.Dot(info.Direction, Vector2.right) > 0.9999f;
+                        dashGapOk &= Mathf.Abs(info.GapPixels - SpearRules.AirWaveGapPixels) < 0.02f && Vector2.Dot(info.Direction, Vector2.right) > 0.9999f;
                     }
                 }
                 dashLastId = vid;
             }
             Round4Expect(holyOn && dashWaves == 1 && dashGapOk && !oldYellowWaveSeen,
-                "圣枪形态冲刺攻击应替换为枪尖前8px的V形气浪，不再出现旧黄色细长条");
-            Debug.Log(string.Format("[Round4Test] E holyDashThrust: holyStance={0} Vwaves={1} gap8pxAndDirection={2} oldYellowWaveSeen={3}", holyOn, dashWaves, dashGapOk, oldYellowWaveSeen));
+                "圣枪形态冲刺攻击应替换为枪尖前16px的V形气浪，不再出现旧黄色细长条");
+            Debug.Log(string.Format("[Round4Test] E holyDashThrust: holyStance={0} Vwaves={1} gap16pxAndDirection={2} oldYellowWaveSeen={3}", holyOn, dashWaves, dashGapOk, oldYellowWaveSeen));
             yield return Round3WaitIdle(combat);
 
             // 还原现场，后续掉落/Boss原流程不受影响

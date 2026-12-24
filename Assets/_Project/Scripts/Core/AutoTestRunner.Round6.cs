@@ -248,20 +248,39 @@ namespace Kitbash
                 && forge.LeftInputSprite == WeaponCatalog.LoadSprite(WeaponType.Katana, PartSlot.Tip, 16)
                 && forge.RightInputSprite == WeaponCatalog.LoadSprite(WeaponType.Axe, PartSlot.Tip, 16)
                 && forge.OutputIconAlpha > 0.3f && forge.OutputIconAlpha < 0.7f && !forge.RedOverlayVisible && !forge.ForgeButtonInteractable && _boot.Gold == 349;
+            // 第八轮：锻造界面部件背包悬停应有白光高亮 + 与背包一致的部件介绍；空格子不显示。
+            forge.SetTestPointerCanvas(new Vector2(131f, 50f));   // 背包格2（第1行第3列）中心
+            forge.TestHoverGrid(2);
+            yield return null;
+            bool gridHover = forge.TooltipVisible && forge.IsGridHoverHighlighted(2) && forge.HoverGridIndex == 2
+                && forge.TooltipContent == WeaponText.PartTooltip(inv.PartsBag[2]) && !forge.IsGridArtifactHighlighted(2);
+            forge.TestHoverGrid(10);   // 空格子
+            yield return null;
+            bool gridHoverEmpty = !forge.TooltipVisible && !forge.IsGridHoverHighlighted(2) && forge.HoverGridIndex < 0;
+            forge.TestHoverGrid(4);    // 截图：白光高亮 + 介绍停在巨斧·末上
+            yield return null;
             Shot("48_forge_ghost_ready");
             yield return null;
             _boot.AddGold(1);
             yield return null;
             bool ready350 = forge.ForgeButtonInteractable && _boot.Gold == 350;
+            var keepA = inv.PartsBag[2];
+            var keepB = inv.PartsBag[3];
+            var keepC = inv.PartsBag[4];
             forge.TestClickForge();
             yield return null;
             var made = forge.ForgedArtifact;
-            int artifactBagIndex = -1;
-            for (int i = 0; i < InventoryModel.BagSize; i++) if (inv.PartsBag[i] != null && ReferenceEquals(inv.PartsBag[i], made)) artifactBagIndex = i;
-            bool forgedUi = made != null && made.IsArtifact && artifactBagIndex >= 0 && _boot.Gold == 0
-                && inv.PartsBag[0] == made && inv.PartsBag[1] == null && inv.PartsBag[2] != null
+            int pendingBagIndex = -1;
+            for (int i = 0; i < InventoryModel.BagSize; i++) if (inv.PartsBag[i] != null && ReferenceEquals(inv.PartsBag[i], made)) pendingBagIndex = i;
+            // 锻造成功：成品实体+红亮留在成品格（尚未入包），两件材料已扣、金币已扣、不能继续下一炉。
+            bool forgedUi = made != null && made.IsArtifact && pendingBagIndex < 0 && _boot.Gold == 0
+                && inv.PartsBag[0] == null && inv.PartsBag[1] == null && inv.PartsBag[2] == keepA
                 && forge.OutputIconAlpha == 1f && forge.RedOverlayVisible && forge.OutputOverlayColor == InventoryUI.ArtifactRed
                 && !forge.ForgeButtonInteractable && forge.LeftIndex < 0 && forge.RightIndex < 0;
+            int goldAfterForge = _boot.Gold;
+            float alphaAfterForge = forge.OutputIconAlpha;
+            bool redAfterForge = forge.RedOverlayVisible;
+            bool overlayRedAfterForge = forge.OutputOverlayColor == InventoryUI.ArtifactRed;
             forge.TestHoverOutput(new Vector2(320f, 219f));
             yield return null;
             string yaml = forge.TooltipContent;
@@ -274,11 +293,48 @@ namespace Kitbash
             Shot("49_forge_artifact_solid_red");
             yield return null;
             bool tipInside = forge.TooltipRectTransform.anchoredPosition.y <= -6f && forge.TooltipRectTransform.anchoredPosition.y + forge.TooltipRectTransform.sizeDelta.y >= -354.02f;
-            Round6Expect(opened && artOk && emptyUi && previewOk && ready350 && forgedUi && artTip && tipInside,
-                "锻造界面/规则/350G/虚影→实体红亮应全部正确；提示应红字神器·太刀巨斧·末、数值25、槽4、两段技能");
-            Debug.Log(string.Format("[Round6Test] forge opened={0} art640x360={1} artDetail={20} hintExact={2} buttonRect=({3:F0},{4:F0})x({5:F0}x{6:F0}) cost='{7}' | rightFirst={8} rejectSame={9} rejectSlot={10} previewKatana+Axe stat25 sockets4 alpha={11:F2} gold349Disabled={12} | forged={13} gold={14} alpha={15:F2} red={16} overlay={17} | tipLines={18} tipBounds={19}",
+            // 第八轮：点击成品格 → 成品从成品格消失，自动进入部件背包并排在已有部件之后；锻造界面的部件背包里能看见它。
+            forge.SetTestPointerCanvas(new Vector2(155f, 50f));   // 领取后成品落到背包格3（第1行第4列）中心
+            forge.TestClickOutput();
+            yield return null;
+            int artifactBagIndex = -1;
+            for (int i = 0; i < InventoryModel.BagSize; i++) if (inv.PartsBag[i] != null && ReferenceEquals(inv.PartsBag[i], made)) artifactBagIndex = i;
+            bool claimedOk = artifactBagIndex == 3 && inv.PartsBag[0] == keepA && inv.PartsBag[1] == keepB && inv.PartsBag[2] == keepC
+                && inv.PartsBag[4] == null && forge.ForgedArtifact == null && forge.OutputIconAlpha == 0f && !forge.RedOverlayVisible
+                && !forge.ForgeButtonInteractable && forge.IsGridIconVisible(3) && forge.IsGridArtifactHighlighted(3);
+            forge.TestHoverGrid(3);
+            yield return null;
+            bool claimedHoverOk = forge.IsGridHoverHighlighted(3) && forge.TooltipContent == WeaponText.PartTooltip(made);
+            Shot("49b_forge_claimed_artifact_in_bag");
+            yield return null;
+            // 第八轮：一次流程完成后可重新放料继续锻造第二件（同部位、不同武器）。
+            _boot.AddGold(ArtifactForgeRules.Cost);
+            yield return null;
+            forge.TestClickCell(0);   // keepA：太刀·末 5 / 0槽
+            forge.TestClickCell(2);   // keepC：巨斧·末 8 / 1槽
+            yield return null;
+            bool secondPreview = forge.LeftIndex == 0 && forge.RightIndex == 2 && forge.PreviewArtifact != null
+                && forge.PreviewArtifact.StatValue == 8 && forge.ForgeButtonInteractable;
+            forge.TestClickForge();
+            yield return null;
+            var made2 = forge.ForgedArtifact;
+            bool secondForged = secondPreview && made2 != null && !ReferenceEquals(made2, made) && made2.IsArtifact
+                && made2.Weapon == WeaponType.Katana && made2.ArtifactRightWeapon == WeaponType.Axe
+                && made2.Slot == PartSlot.Tip && made2.StatValue == 8 && _boot.Gold == 0
+                && forge.RedOverlayVisible && forge.OutputIconAlpha == 1f;
+            forge.TestClickOutput();
+            yield return null;
+            bool secondClaimed = forge.ForgedArtifact == null && forge.OutputIconAlpha == 0f && !forge.RedOverlayVisible
+                && inv.PartsBag[0] == keepB && inv.PartsBag[1] == made && inv.PartsBag[2] == made2 && inv.PartsBag[3] == null;
+            artifactBagIndex = 1;   // 第一件神器现在位于已有部件之后：keepB(0) → made(1) → made2(2)
+            bool secondForgeOk = secondForged && secondClaimed;
+            Round6Expect(opened && artOk && emptyUi && previewOk && ready350 && gridHover && gridHoverEmpty && forgedUi && artTip && tipInside && claimedOk && claimedHoverOk && secondForgeOk,
+                "锻造界面/规则/350G/虚影→实体红亮/部件背包悬停白光+介绍应正确；点击成品后成品格清空、神器追加到已有部件之后并显示在锻造背包；可再次放料锻造第二件");
+            Debug.Log(string.Format("[Round6Test] forge opened={0} art640x360={1} artDetail={20} hintExact={2} buttonRect=({3:F0},{4:F0})x({5:F0}x{6:F0}) cost='{7}' | rightFirst={8} rejectSame={9} rejectSlot={10} previewKatana+Axe stat25 sockets4 alpha={11:F2} gold349Disabled={12} | gridHover={13} gridHoverEmpty={21} | forged={14} pendingBeforeClaim={15} gold={16} alpha={17:F2} red={18} overlay={19} | tipLines={22} tipBounds={23} | claimed={24} claimedBagIndex={25} claimedHover={26} | secondPreview={27} secondForged={28} secondClaimed={29} goldAfter2={30}",
                 opened, artOk, forge.HintLabelText == ForgeUI.HintText, forge.ForgeButtonRect.anchoredPosition.x, -forge.ForgeButtonRect.anchoredPosition.y, forge.ForgeButtonRect.sizeDelta.x, forge.ForgeButtonRect.sizeDelta.y, forge.CostText,
-                rightFirst, rejectedSame, rejectedSlot, rightFirst ? 0.46f : 0f, !forge.ForgeButtonInteractable, made != null, _boot.Gold, forge.OutputIconAlpha, forge.RedOverlayVisible, forge.OutputOverlayColor == InventoryUI.ArtifactRed, artLines.Length, tipInside, artDebug));
+                rightFirst, rejectedSame, rejectedSlot, rightFirst ? 0.46f : 0f, !forge.ForgeButtonInteractable, gridHover, forgedUi, made != null && pendingBagIndex < 0, goldAfterForge, alphaAfterForge, redAfterForge, overlayRedAfterForge, artDebug, gridHoverEmpty, artLines.Length, tipInside,
+                claimedOk, artifactBagIndex, claimedHoverOk, secondPreview, secondForged, secondClaimed, _boot.Gold));
+            forge.ClearTestPointer();
             forge.Close();
             yield return null;
 

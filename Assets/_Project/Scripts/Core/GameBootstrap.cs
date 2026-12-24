@@ -75,6 +75,8 @@ namespace Kitbash
         private bool _dying;
         private float _deathTimer;
         private readonly System.Collections.Generic.List<ShopItem> _shopItems = new System.Collections.Generic.List<ShopItem>();
+        /// <summary>本层可战斗房间（Monster/Boss）的 EnemyRoom 引用，按 RoomGraph 房间号索引；非战斗房不在表里。</summary>
+        private readonly System.Collections.Generic.Dictionary<int, EnemyRoom> _enemyRooms = new System.Collections.Generic.Dictionary<int, EnemyRoom>();
         private readonly System.Random _debugRng = new System.Random(20261211);
         private System.Random _lootRng = new System.Random(1);
 
@@ -102,6 +104,7 @@ namespace Kitbash
 
             _minimap = gameObject.AddComponent<MinimapUI>();
             _minimap.Player = _player;
+            _minimap.Boot = this;
 
             _menuUI = gameObject.AddComponent<MenuUI>();
             _menuUI.Bind(this);
@@ -599,6 +602,7 @@ namespace Kitbash
         /// <summary>每层按房间类型生成小怪与 Boss（10.2：先生成、进房才激活）。</summary>
         private void SpawnEnemies(RoomGraph graph)
         {
+            _enemyRooms.Clear();
             _boss = null;
             _bossHealth = null;
             _bossRoomRectValid = false;
@@ -648,6 +652,7 @@ namespace Kitbash
                 }
 
                 enemyRoom.Setup(room.WorldRect, list, _player.transform, _combat, room.Type == RoomType.Boss, graph, room.Id);
+                _enemyRooms[room.Id] = enemyRoom;
             }
         }
 
@@ -1076,6 +1081,56 @@ namespace Kitbash
         public Transform Portal => _portal;
         public bool InDungeon => !_inLobby;
 
+        /// <summary>本层某房间的 EnemyRoom（非战斗房返回 null）。</summary>
+        public EnemyRoom GetEnemyRoom(int roomId)
+        {
+            return _enemyRooms.TryGetValue(roomId, out EnemyRoom room) ? room : null;
+        }
+
+        /// <summary>
+        /// 是否处于战斗中：本层任意一个已触发的怪物房/Boss 房还没把全部波次清干净。
+        /// 全部清场（或从未触发）时为脱战；普通房间（出生/商人/宝箱/锻造/出口）不产生战斗状态。
+        /// </summary>
+        public bool IsInCombat
+        {
+            get
+            {
+                foreach (var kv in _enemyRooms)
+                {
+                    var enemyRoom = kv.Value;
+                    if (enemyRoom != null && enemyRoom.Activated && !enemyRoom.IsRoomCleared) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 可作为大地图传送目标的战斗状态判定：普通房间不看战斗（进入过即可）；
+        /// 怪物/Boss 房必须已激活过且已经清场。是否「进入过」由 MinimapUI 的探索记录负责。
+        /// </summary>
+        public bool IsRoomClearedForTeleport(int roomId)
+        {
+            if (_enemyRooms.TryGetValue(roomId, out EnemyRoom enemyRoom) && enemyRoom != null)
+                return enemyRoom.IsRoomCleared;
+            return true;
+        }
+
+        /// <summary>
+        /// 大地图点击已通关房间后的传送：只允许传送到房间正中央，拒绝通道/未清场房间/战斗中/非游玩阶段。
+        /// 调用方（MinimapUI）已校验该房间是玩家进入过的。
+        /// </summary>
+        public bool TryTeleportToRoom(int roomId)
+        {
+            if (_inLobby || _dying || Phase != GamePhase.Playing) return false;
+            if (_graph == null || roomId < 0 || roomId >= _graph.Rooms.Count || _player == null) return false;
+            if (IsInCombat) return false;
+            if (!IsRoomClearedForTeleport(roomId)) return false;
+            var room = _graph.Get(roomId);
+            _player.Teleport(room.Center);
+            Debug.Log("[Map] teleport room=" + roomId + " type=" + room.Type + " to=(" + room.Center.x.ToString("F2") + "," + room.Center.y.ToString("F2") + ")");
+            return true;
+        }
+
         /// <summary>调试/测试：直接跳到指定层（不结算跨层状态）。</summary>
         public void DebugLoadLayer(int layer)
         {
@@ -1498,12 +1553,13 @@ namespace Kitbash
             string[] args = System.Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] != "-autotest") continue;
+                // 轻量专项入口：-forgetest（第八轮锻造）/-round10test（第十轮 HUD+地图+音效）/-footsteptest（第十一轮脚步）/-spearvtest（第十六轮长枪V气浪）；-autotest 仍为全量回归。
+                if (args[i] != "-autotest" && args[i] != "-forgetest" && args[i] != "-round10test" && args[i] != "-footsteptest" && args[i] != "-spearvtest") continue;
 
                 StartNewGame();
                 var tester = gameObject.AddComponent<AutoTestRunner>();
                 tester.Bind(_player, this, _minimap);
-                Debug.Log("[Kitbash] autotest mode enabled");
+                Debug.Log("[Kitbash] " + (args[i] == "-forgetest" ? "forge-focus" : args[i] == "-round10test" ? "round10-focus" : args[i] == "-footsteptest" ? "footstep-focus" : args[i] == "-spearvtest" ? "spear-v-focus" : "autotest") + " test mode enabled");
                 break;
             }
         }

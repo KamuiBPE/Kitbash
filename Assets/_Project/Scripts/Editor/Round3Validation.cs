@@ -9,15 +9,16 @@ namespace Kitbash.EditorTools
         private static int CheckRound3AudioRevisions()
         {
             int fails = 0;
-            // key, 当前版本最小/最大秒数。第四轮把 buff_q 换成3.4s竖琴+和声，holy_sword_land 换成3.9s卷积混响版。
+            // key, 当前版本最小/最大秒数。第十轮：holy_sword_land 重制为纯金属/石头撞击+短金属余震（去乐声，1.30s≤1.5s）；
+            // axe_e_crack 只保留前半段裂地（0.98s，后段余韵切掉）；buff_q 仍是第八轮的前半上扬段约1.05s。
             (string key, float min, float max)[] revised =
             {
                 ("ui_click", 0.100f, 0.150f),
                 ("weapon_swing", 0.240f, 0.320f),
                 ("flesh_hit", 0.600f, 0.720f),
-                ("buff_q", 3.200f, 3.600f),
-                ("holy_sword_land", 1.880f, 2.020f),   // 第七轮：只保留落地冲击与前半段，1.95s收尾
-                ("axe_e_crack", 1.750f, 2.000f),
+                ("buff_q", 0.980f, 1.120f),
+                ("holy_sword_land", 1.200f, 1.360f),   // 第十轮：去乐声重制，1.30s（≤1.5s）
+                ("axe_e_crack", 0.920f, 1.040f),       // 第十轮：只留前半段裂地，0.98s
                 ("katana_iai", 0.340f, 0.480f),
             };
             foreach (var item in revised)

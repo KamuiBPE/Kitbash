@@ -34,6 +34,37 @@ namespace Kitbash
 
         private IEnumerator Run()
         {
+            // 第八轮：-forgetest 只跑本轮改动相关的轻量专项验收，不跑整套回归。
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-forgetest") >= 0)
+            {
+                yield return RunForgeFocus();
+                yield return new WaitForSecondsRealtime(0.3f);
+                Application.Quit();
+                yield break;
+            }
+            // 第十轮：-round10test 只跑本轮改动（HUD数值同步 / 地图视野同步与传送 / 音效时长）的轻量专项验收。
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-round10test") >= 0)
+            {
+                yield return RunRound10Focus();
+                yield return new WaitForSecondsRealtime(0.3f);
+                Application.Quit();
+                yield break;
+            }
+            // 第十一轮：-footsteptest 只检查重制后的脚步素材加载/时长/播放接线。
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-footsteptest") >= 0)
+            {
+                yield return RunFootstepFocus();
+                yield break;
+            }
+            // 第十六轮：-spearvtest 只验证长枪 V 形气浪与枪尖的 16px 贴合及跟随。
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-spearvtest") >= 0)
+            {
+                yield return RunSpearVFocus();
+                yield return new WaitForSecondsRealtime(0.3f);
+                Application.Quit();
+                yield break;
+            }
+
             // 1) 初始房：默认骑士剑
             yield return new WaitForSeconds(0.8f);
             Shot("01_lobby_sword");
