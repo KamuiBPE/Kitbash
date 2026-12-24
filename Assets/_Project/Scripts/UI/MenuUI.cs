@@ -26,6 +26,10 @@ namespace Kitbash.UI
         private TMP_Text _saveHint;
         private TMP_Text _charHp, _charAtk, _charAspd, _charDef, _charLifesteal;
         private TMP_Text _startButtonText;
+        private UnityEngine.UI.Slider _sfxSlider;
+        private TMP_Text _sfxValueLabel;
+        public UnityEngine.UI.Slider SfxSlider => _sfxSlider;
+        public string SfxValueText => _sfxValueLabel != null ? _sfxValueLabel.text : string.Empty;
 
         public void Bind(GameBootstrap boot)
         {
@@ -133,7 +137,7 @@ namespace Kitbash.UI
             var rng = new System.Random(System.Environment.TickCount);
 
             // 左：随机一把完整的武器，按 34px 的 首 / 中 / 后 / 末 竖着拼成一把
-            var weaponType = (WeaponType)rng.Next(3);
+            var weaponType = WeaponCatalog.AllWeaponTypes[rng.Next(WeaponCatalog.AllWeaponTypes.Length)];
             var weaponRoot = UIBuilder.Node(root, "DecorWeapon");
             weaponRoot.anchorMin = weaponRoot.anchorMax = new Vector2(0.5f, 0.5f);
             weaponRoot.pivot = new Vector2(0.5f, 0.5f);
@@ -305,7 +309,7 @@ namespace Kitbash.UI
 
             var titleRoot = UIBuilder.Node(panelRt, "Title");
             UIBuilder.PlaceTopCenter(titleRoot, 8f, 360f, 28f);
-            var title = UIBuilder.Label(titleRoot, "Text", "设置 · 按键说明", 24f, UISprites.TextDark,
+            var title = UIBuilder.Label(titleRoot, "Text", "设置 · 音量与按键", 24f, UISprites.TextDark,
                 TextAlignmentOptions.Center);
             UIRoot.Stretch(title.rectTransform);
 
@@ -341,11 +345,52 @@ namespace Kitbash.UI
                 UIRoot.Stretch(label.rectTransform);
             }
 
-            var noteRoot = UIBuilder.Node(panelRt, "Note");
-            UIBuilder.PlaceTopLeft(noteRoot, 16f, 194f, 360f, 16f);
-            var note = UIBuilder.Label(noteRoot, "Text", "本 Demo 无声音，暂不支持改键。", 12f,
-                UISprites.TextMutedDark, TextAlignmentOptions.Left);
-            UIRoot.Stretch(note.rectTransform);
+            // 第六轮：音效音量滑块。默认75%对应此前听到的原始大小，可降低或提高到100%。
+            var volLabelRt = UIBuilder.Node(panelRt, "SfxVolumeLabel");
+            UIBuilder.PlaceTopLeft(volLabelRt, 16f, 194f, 80f, 18f);
+            var volLabel = UIBuilder.Label(volLabelRt, "Text", "音效音量", 12f, UISprites.TextDark, TextAlignmentOptions.Left);
+            UIRoot.Stretch(volLabel.rectTransform);
+            var sliderRt = UIBuilder.PlaceTopLeft(UIBuilder.Node(panelRt, "SfxVolumeSlider"), 96f, 196f, 190f, 16f);
+            sliderRt.gameObject.AddComponent<CanvasGroup>(); // 仅作为可交互图形容器，无额外视觉
+            var track = UIBuilder.Solid(sliderRt, "Track", new Color(0.24f, 0.31f, 0.46f, 1f));
+            track.rectTransform.anchorMin = new Vector2(0f, 0.5f);
+            track.rectTransform.anchorMax = new Vector2(1f, 0.5f);
+            track.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            track.rectTransform.sizeDelta = new Vector2(0f, 8f);
+            track.rectTransform.anchoredPosition = Vector2.zero;
+            track.raycastTarget = true;
+            var fillArea = UIBuilder.Node(sliderRt, "Fill Area");
+            UIRoot.Stretch(fillArea);
+            fillArea.offsetMin = new Vector2(0f, 4f);
+            fillArea.offsetMax = new Vector2(0f, -4f);
+            var fill = UIBuilder.Solid(fillArea, "Fill", new Color(0.38f, 0.68f, 1f, 1f));
+            UIRoot.Stretch(fill.rectTransform);
+            var handleArea = UIBuilder.Node(sliderRt, "Handle Slide Area");
+            UIRoot.Stretch(handleArea);
+            handleArea.offsetMin = new Vector2(4f, 0f);
+            handleArea.offsetMax = new Vector2(-4f, 0f);
+            var handle = UIBuilder.Solid(handleArea, "Handle", new Color(1f, 0.88f, 0.45f, 1f));
+            handle.rectTransform.sizeDelta = new Vector2(10f, 16f);
+            handle.raycastTarget = true;
+            _sfxSlider = sliderRt.gameObject.AddComponent<UnityEngine.UI.Slider>();
+            _sfxSlider.fillRect = fill.rectTransform;
+            _sfxSlider.handleRect = handle.rectTransform;
+            _sfxSlider.targetGraphic = handle;
+            _sfxSlider.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
+            _sfxSlider.minValue = 0f;
+            _sfxSlider.maxValue = 1f;
+            _sfxSlider.wholeNumbers = false;
+            _sfxSlider.value = Sfx.VolumeSetting;
+            var valueRt = UIBuilder.Node(panelRt, "SfxVolumeValue");
+            UIBuilder.PlaceTopLeft(valueRt, 296f, 194f, 70f, 18f);
+            _sfxValueLabel = UIBuilder.Label(valueRt, "Text", Mathf.RoundToInt(Sfx.VolumeSetting * 100f) + "%", 12f,
+                UISprites.TextDark, TextAlignmentOptions.Left);
+            UIRoot.Stretch(_sfxValueLabel.rectTransform);
+            _sfxSlider.onValueChanged.AddListener(v =>
+            {
+                Sfx.SetVolume(v);
+                if (_sfxValueLabel != null) _sfxValueLabel.text = Mathf.RoundToInt(v * 100f) + "%";
+            });
 
             var back = UIBuilder.TextButton(panelRt, "Back", "返回", 12f, out _, 134f, 22f);
             UIBuilder.PlaceTopCenter((RectTransform)back.transform, 226f, 134f, 22f);

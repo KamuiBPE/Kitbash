@@ -14,7 +14,8 @@ namespace Kitbash.Map
         Monster,   // 小怪房
         Merchant,  // 商人房
         Chest,     // 宝箱房
-        Boss       // Boss 房（仅第三层）
+        Boss,      // Boss 房（仅第四层）
+        Forge      // 神器锻造房（全局恰好一间，只出现在第三层或第四层）
     }
 
     /// <summary>单个房间。尺寸单位是 32px 砖块。</summary>
@@ -101,6 +102,7 @@ namespace Kitbash.Map
                 case RoomType.Merchant: return new Color(0.95f, 0.8f, 0.3f);
                 case RoomType.Chest: return new Color(0.85f, 0.6f, 0.25f);
                 case RoomType.Boss: return new Color(0.9f, 0.3f, 0.3f);
+                case RoomType.Forge: return new Color(1f, 0.5f, 0.15f);
                 default: return new Color(0.55f, 0.6f, 0.7f);
             }
         }

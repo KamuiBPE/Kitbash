@@ -46,13 +46,18 @@ namespace Kitbash.UI
         private const float SocketIconInset = 3f;
         private const float SocketLeftX = 269f, SocketRightX = 349f;
         private const float SocketY1 = -5f, SocketY2 = 25f;   // 相对装备格顶端
-        private const float TooltipShiftX = 30f;  // 原 6 + 两个中文字符（2×12）= 30
+        private const float MouseTextGap = 12f;   // 文本框与鼠标之间留 1 个中文字符（字号 12 Canvas 单位）
+        private const float TooltipScreenMargin = 6f;
+        private static readonly Color NewItemGold = new Color(1f, 0.78f, 0.20f, 0.72f);
+        public static readonly Color ArtifactRed = new Color(1f, 0.10f, 0.08f, 0.56f);
 
         // ---- uGUI 视图 ----
         private class CellView
         {
             public Image Icon;
             public Image Hover;
+            public Image NewHighlight;
+            public Image ArtifactHighlight;
             public Image Sel;
             public GameObject Lock;
         }
@@ -68,8 +73,13 @@ namespace Kitbash.UI
         private GameObject _menuRoot;
         private TMP_Text _menuSellLabel;
         private GameObject _menuSellItem;
+        private UnityEngine.UI.Button _menuSellButton;
+        private UnityEngine.UI.Button _menuSortButton;
         private GameObject _tooltipRoot;
         private TMP_Text _tooltipText;
+        private bool _tooltipAnchoredLeft;
+        private bool _useTestPointer;
+        private Vector2 _testPointerCanvas;
 
         private bool _menuOpen;
         private bool _menuIsGem;
@@ -77,6 +87,14 @@ namespace Kitbash.UI
 
         public void SetOpen(bool open)
         {
+            if (!open && _open && Model != null)
+            {
+                // 新人高亮只展示“到这一次打开背包为止”的收货；关包后消费掉，下一次打开不再重复闪。
+                Model.ClearNewFlags();
+                _menuOpen = false;
+                _selected = default;
+                if (_built) HideTooltip();
+            }
             _open = open;
             Time.timeScale = open ? 0f : 1f;
         }
@@ -85,6 +103,7 @@ namespace Kitbash.UI
 
         private void Update()
         {
+            if (ForgeUI.AnyOpen) return;
             if (Input.GetKeyDown(KeyCode.B)) Toggle();
             if (_open && Input.GetKeyDown(KeyCode.Escape)) SetOpen(false);
 
@@ -143,7 +162,7 @@ namespace Kitbash.UI
                     int captured = index;
                     Attach(_partCells[index],
                         btn => OnBagCellClicked(captured, false, btn),
-                        () => ShowTooltip(PartTextSafe(captured, false), _partCells[captured]),
+                        () => InspectPartBag(captured),
                         HideTooltip);
                 }
             }
@@ -161,7 +180,8 @@ namespace Kitbash.UI
                     int captured = index;
                     Attach(_gemCells[index],
                         btn => OnBagCellClicked(captured, true, btn),
-                        () => ShowTooltip(PartTextSafe(captured, true), _gemCells[captured]),
+                        // 右侧宝石背包：提示框放鼠标左边，避免超出屏幕右边界。
+                        () => InspectGemBag(captured),
                         HideTooltip);
                 }
             }
@@ -176,7 +196,7 @@ namespace Kitbash.UI
                 int captured = i;
                 Attach(_equipSlots[i],
                     btn => OnEquipClicked(captured, btn),
-                    () => ShowTooltip(EquipTextSafe(captured), _equipSlots[captured]),
+                    () => ShowTooltip(EquipTextSafe(captured), _equipSlots[captured], false),
                     HideTooltip);
 
                 for (int s = 0; s < 4; s++)
@@ -188,7 +208,7 @@ namespace Kitbash.UI
                     int slotIdx = i, socketIdx = s;
                     Attach(_socketCells[si],
                         btn => OnSocketClicked(slotIdx, socketIdx, btn),
-                        () => ShowTooltip(SocketTextSafe(slotIdx, socketIdx), _socketCells[si]),
+                        () => ShowTooltip(SocketTextSafe(slotIdx, socketIdx), _socketCells[si], false),
                         HideTooltip);
                 }
             }
@@ -247,6 +267,26 @@ namespace Kitbash.UI
             hoverImg.gameObject.SetActive(false);
             view.Hover = hoverImg;
 
+            // 新增掉落物：同款圆角滤镜叠在图标上方，颜色用半透明金色。
+            var fresh = UIBuilder.Node(rt, "NewHighlight");
+            UIRoot.Stretch(fresh);
+            var freshImg = fresh.gameObject.AddComponent<Image>();
+            freshImg.sprite = UISprites.RoundedHighlight(Mathf.RoundToInt(outer));
+            freshImg.color = NewItemGold;
+            freshImg.raycastTarget = false;
+            freshImg.gameObject.SetActive(false);
+            view.NewHighlight = freshImg;
+
+            // 神器常驻红色滤镜：不随“查看/关闭背包”消失，16×16背包格与34×34装备格都叠加。
+            var artifact = UIBuilder.Node(rt, "ArtifactHighlight");
+            UIRoot.Stretch(artifact);
+            var artifactImg = artifact.gameObject.AddComponent<Image>();
+            artifactImg.sprite = UISprites.RoundedHighlight(Mathf.RoundToInt(outer));
+            artifactImg.color = ArtifactRed;
+            artifactImg.raycastTarget = false;
+            artifactImg.gameObject.SetActive(false);
+            view.ArtifactHighlight = artifactImg;
+
             var sel = UIBuilder.Node(rt, "Selected");
             UIRoot.Stretch(sel);
             var selImg = sel.gameObject.AddComponent<Image>();
@@ -285,25 +325,32 @@ namespace Kitbash.UI
             var menu = UIBuilder.Node(parent, "ContextMenu");
             menu.anchorMin = menu.anchorMax = new Vector2(0f, 1f);
             menu.pivot = new Vector2(0f, 1f);
-            menu.sizeDelta = new Vector2(56f, 52f);
+            menu.sizeDelta = new Vector2(72f, 68f);
             _menuRoot = menu.gameObject;
 
             var bg = UIBuilder.Box(menu, "Bg", UISprites.Panel);
             UIRoot.Stretch(bg.rectTransform);
 
-            var sell = UIBuilder.TextButton(menu, "Sell", "出售", 12f, out _menuSellLabel, 48f, 14f);
-            UIBuilder.PlaceTopLeft((RectTransform)sell.transform, 4f, 4f, 48f, 14f);
+            var sell = UIBuilder.TextButton(menu, "Sell", "出售", 12f, out _menuSellLabel, 64f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)sell.transform, 4f, 4f, 64f, 14f);
             sell.onClick.AddListener(() =>
             {
                 SellCallback?.Invoke(_menuIndex, _menuIsGem);
                 _menuOpen = false;
             });
             _menuSellItem = sell.gameObject;
+            _menuSellButton = sell;
+            var sellHover = sell.gameObject.AddComponent<UiHoverTarget>();
+            sellHover.OnHoverEnter = () =>
+            {
+                ShowSellUnavailableHint();
+            };
+            sellHover.OnHoverExit = () => { if (_hoverView == null) HideTooltip(); };
 
             // 字体 ArkPixel12（ark12.ttf）没有 U+6BC1「毁」的字形，直接写「销毁」会显示成方框（□）；
             // 改用同义且字形齐全的「丢弃」，保持全套像素字体一致。详见 UIFont.cs 顶部说明。
-            var destroy = UIBuilder.TextButton(menu, "Destroy", "丢弃", 12f, out _, 48f, 14f);
-            UIBuilder.PlaceTopLeft((RectTransform)destroy.transform, 4f, 20f, 48f, 14f);
+            var destroy = UIBuilder.TextButton(menu, "Destroy", "丢弃", 12f, out _, 64f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)destroy.transform, 4f, 20f, 64f, 14f);
             destroy.onClick.AddListener(() =>
             {
                 if (_menuIsGem) Model.DestroyGem(_menuIndex);
@@ -311,11 +358,25 @@ namespace Kitbash.UI
                 _menuOpen = false;
             });
 
-            var cancel = UIBuilder.TextButton(menu, "Cancel", "取消", 12f, out _, 48f, 14f);
-            UIBuilder.PlaceTopLeft((RectTransform)cancel.transform, 4f, 36f, 48f, 14f);
+            var cancel = UIBuilder.TextButton(menu, "Cancel", "取消", 12f, out _, 64f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)cancel.transform, 4f, 36f, 64f, 14f);
             cancel.onClick.AddListener(() => _menuOpen = false);
 
+            // 最底部：整理背包。和物品位置无关的全局操作，部件包与宝石包一起压紧，保持各自原顺序。
+            var sort = UIBuilder.TextButton(menu, "SortBags", "整理背包", 12f, out _, 64f, 14f);
+            UIBuilder.PlaceTopLeft((RectTransform)sort.transform, 4f, 52f, 64f, 14f);
+            _menuSortButton = sort;
+            sort.onClick.AddListener(CompactBags);
+
             _menuRoot.SetActive(false);
+        }
+
+        private void CompactBags()
+        {
+            if (Model != null) Model.SortBags();
+            _selected = default;
+            _menuOpen = false;
+            HideTooltip();
         }
 
         private void BuildTooltip(Transform parent)
@@ -332,9 +393,10 @@ namespace Kitbash.UI
 
             _tooltipText = UIBuilder.Label(tip, "Text", string.Empty, 12f, UISprites.TextDark,
                 TextAlignmentOptions.Left);
+            _tooltipText.richText = true;   // 神器首行红色标签；普通文本无标签不受影响
             UIRoot.Stretch(_tooltipText.rectTransform);
-            _tooltipText.rectTransform.offsetMin = new Vector2(3f, 0f);
-            _tooltipText.rectTransform.offsetMax = new Vector2(-3f, 0f);
+            _tooltipText.rectTransform.offsetMin = new Vector2(3f, 2f);
+            _tooltipText.rectTransform.offsetMax = new Vector2(-3f, -2f);
 
             _tooltipRoot.SetActive(false);
         }
@@ -433,17 +495,42 @@ namespace Kitbash.UI
 
         private void PlaceContextMenu()
         {
-            Vector2 c = UIRoot.ScreenToCanvas(Input.mousePosition);
+            Vector2 c = PointerCanvas();
             var rt = (RectTransform)_menuRoot.transform;
             rt.anchoredPosition = new Vector2(c.x, -c.y);
             _menuRoot.SetActive(true);
 
             // 是否显示“出售”由 CanSell 决定
-            if (_menuSellItem != null) _menuSellItem.SetActive(CanSell);
-            if (_menuSellLabel != null) _menuSellLabel.text = _menuIsGem ? "出售 40G" : "出售 20G";
+            RefreshSellAvailability();
         }
 
-        private void ShowTooltip(string text, CellView view)
+        /// <summary>出售按钮常驻：离开商人房时保留占位但低亮、不可交互，并可通过悬停提示说明原因。</summary>
+        private void RefreshSellAvailability()
+        {
+            if (_menuSellButton != null) _menuSellButton.interactable = CanSell;
+            if (_menuSellLabel != null)
+            {
+                _menuSellLabel.text = CanSell ? (_menuIsGem ? "出售 40G" : "出售 20G") : "出售";
+                _menuSellLabel.color = CanSell ? UISprites.TextMain : new Color(0.62f, 0.67f, 0.78f, 0.72f);
+            }
+        }
+        public bool SellButtonInteractable => _menuSellButton != null && _menuSellButton.interactable;
+        public bool SellButtonVisible => _menuSellItem != null && _menuSellItem.activeInHierarchy;
+        public string SellButtonLabel => _menuSellLabel != null ? _menuSellLabel.text : string.Empty;
+        private void ShowSellUnavailableHint()
+        {
+            if (_menuOpen && _menuSellButton != null && !_menuSellButton.interactable)
+                ShowTooltip("出售功能只能在商人房范围内使用。", null, false);
+        }
+        public void TestHoverSell() => ShowSellUnavailableHint();
+
+        /// <summary>
+        /// 显示/更新悬停提示。placeLeft=false：放在鼠标右侧，左边缘与鼠标间隔 12 Canvas 像素（一个中文字符），
+        /// 文本框顶部与鼠标 y 齐平；placeLeft=true（右侧宝石包）：放在鼠标左侧，右边缘同样间隔 12。
+        /// 文本先由 WeaponText 排成多行并每 8 个中文字符换行，再按 TMP 真实 preferredWidth/Height 定尺寸；
+        /// 靠近屏幕下/右边缘时仅做刚好够用的回拉，保证整框不出画。
+        /// </summary>
+        private void ShowTooltip(string text, CellView view, bool placeLeft)
         {
             if (_hoverView != null && _hoverView.Hover != null) _hoverView.Hover.gameObject.SetActive(false);
             _hoverView = view;
@@ -451,16 +538,51 @@ namespace Kitbash.UI
 
             if (string.IsNullOrEmpty(text) || _tooltipRoot == null) { HideTooltip(false); return; }
 
-            Vector2 c = UIRoot.ScreenToCanvas(Input.mousePosition);
+            Vector2 c = PointerCanvas();
             var rt = (RectTransform)_tooltipRoot.transform;
-            // 第六轮反馈 #3：文本框往右挪两个中文字符（2×12=24）→ 6 + 24 = 30
-            rt.anchoredPosition = new Vector2(c.x + TooltipShiftX, -c.y - 6f);
             _tooltipText.text = text;
-            // 第七轮 #5：文本框宽度跟着文字走，去掉右侧大片空白
-            _tooltipText.ForceMeshUpdate();
-            float width = Mathf.CeilToInt(_tooltipText.preferredWidth) + 8f;
-            rt.sizeDelta = new Vector2(Mathf.Max(48f, width), 16f);
             _tooltipRoot.SetActive(true);
+            _tooltipText.ForceMeshUpdate();
+            float width = Mathf.Max(48f, Mathf.CeilToInt(_tooltipText.preferredWidth) + 8f);
+            float height = Mathf.Max(16f, Mathf.CeilToInt(_tooltipText.preferredHeight) + 4f);
+            rt.pivot = placeLeft ? new Vector2(1f, 1f) : new Vector2(0f, 1f);
+            rt.sizeDelta = new Vector2(width, height);
+
+            // 顶部先与鼠标齐平；下方空间不够时按当前 Canvas 实际尺寸自适应上移，保证最后一行和底边都完整留在画面内。
+            Rect viewBounds = rt.parent is RectTransform parentRt ? parentRt.rect : new Rect(0f, 0f, UIRoot.DesignWidth, UIRoot.DesignHeight);
+            float top = Mathf.Min(c.y, viewBounds.height - height - TooltipScreenMargin);
+            top = Mathf.Max(TooltipScreenMargin, top);
+            float x = placeLeft ? c.x - MouseTextGap : c.x + MouseTextGap;
+            if (placeLeft)
+            {
+                if (x - width < TooltipScreenMargin) x = width + TooltipScreenMargin;
+            }
+            else
+            {
+                if (x + width > viewBounds.width - TooltipScreenMargin) x = viewBounds.width - TooltipScreenMargin - width;
+            }
+            rt.anchoredPosition = new Vector2(x, -top);
+            _tooltipAnchoredLeft = placeLeft;
+        }
+
+        /// <summary>悬停查看新部件：先消费这一格的“新获得”金色提醒，再显示描述；其余新物品不受影响。</summary>
+        private void InspectPartBag(int index)
+        {
+            if (Model == null) return;
+            Model.MarkPartSeen(index);
+            if (_partCells != null && index >= 0 && index < _partCells.Length && _partCells[index].NewHighlight != null)
+                _partCells[index].NewHighlight.gameObject.SetActive(false);
+            ShowTooltip(PartTextSafe(index, false), _partCells[index], false);
+        }
+
+        /// <summary>悬停查看右侧宝石包的新宝石：同样消费该格金色提醒，提示框放左侧。</summary>
+        private void InspectGemBag(int index)
+        {
+            if (Model == null) return;
+            Model.MarkGemSeen(index);
+            if (_gemCells != null && index >= 0 && index < _gemCells.Length && _gemCells[index].NewHighlight != null)
+                _gemCells[index].NewHighlight.gameObject.SetActive(false);
+            ShowTooltip(PartTextSafe(index, true), _gemCells[index], true);
         }
 
         private void HideTooltip()
@@ -490,6 +612,8 @@ namespace Kitbash.UI
                 var view = _partCells[index];
                 // 第六轮反馈 #21：背包图标改用 16px 武器素材
                 SetIcon(view.Icon, part != null ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 16) : null);
+                if (view.NewHighlight != null) view.NewHighlight.gameObject.SetActive(Model.IsNewPart(index));
+                if (view.ArtifactHighlight != null) view.ArtifactHighlight.gameObject.SetActive(part != null && part.IsArtifact);
                 SetSelected(view, _selected.Kind == SelKind.PartBag && _selected.Index == index);
             }
 
@@ -498,6 +622,7 @@ namespace Kitbash.UI
                 int gem = Model.GemsBag[index];
                 var view = _gemCells[index];
                 SetIcon(view.Icon, gem >= 0 ? PixelArt.GemSprite((GemType)gem) : null);
+                if (view.NewHighlight != null) view.NewHighlight.gameObject.SetActive(Model.IsNewGem(index));
                 SetSelected(view, _selected.Kind == SelKind.GemBag && _selected.Index == index);
             }
 
@@ -507,6 +632,8 @@ namespace Kitbash.UI
                 var part = Model.Weapon.Get(slotType);
                 SetIcon(_equipSlots[i].Icon,
                     part != null ? WeaponCatalog.LoadSprite(part.Weapon, part.Slot, 34) : null);
+                if (_equipSlots[i].NewHighlight != null) _equipSlots[i].NewHighlight.gameObject.SetActive(false);
+                if (_equipSlots[i].ArtifactHighlight != null) _equipSlots[i].ArtifactHighlight.gameObject.SetActive(part != null && part.IsArtifact);
                 SetSelected(_equipSlots[i], _selected.Kind == SelKind.Equip && (int)_selected.Slot == i);
 
                 for (int s = 0; s < 4; s++)
@@ -529,6 +656,7 @@ namespace Kitbash.UI
                     {
                         SetIcon(view.Icon, null);
                     }
+                    if (view.NewHighlight != null) view.NewHighlight.gameObject.SetActive(false);
                 }
             }
 
@@ -541,14 +669,14 @@ namespace Kitbash.UI
                 100 + w.BonusAttackSpeedPercent,
                 w.BonusLifestealPercent);
 
-            if (_menuOpen && _menuRoot != null) _menuRoot.SetActive(true);
+            if (_menuOpen && _menuRoot != null) { _menuRoot.SetActive(true); RefreshSellAvailability(); }
             else if (_menuRoot != null && _menuRoot.activeSelf) _menuRoot.SetActive(false);
         }
 
-        /// <summary>第七轮 #5：宝石名字 + 它能提供的效果（如「攻击宝石：攻击+3」）。</summary>
+        /// <summary>宝石悬停文本：第一行名字，第二行效果/数值（长效果每 8 个中文字符换行）。</summary>
         private static string GemLine(GemType gem)
         {
-            return WeaponText.Gem(gem) + "：" + WeaponText.GemEffect(gem);
+            return WeaponText.GemTooltip(gem);
         }
 
         private static void SetIcon(Image icon, Sprite sprite)
@@ -593,17 +721,50 @@ namespace Kitbash.UI
 
         private static string PartText(PartInstance part)
         {
-            if (part == null) return string.Empty;
-            string stat;
-            switch (part.Slot)
-            {
-                case PartSlot.Head: stat = "生命 +" + part.StatValue; break;
-                case PartSlot.Mid: stat = "攻击 +" + part.StatValue; break;
-                case PartSlot.Rear: stat = "防御 +" + part.StatValue + "%"; break;
-                default: stat = "攻速 +" + part.StatValue + "%"; break;
-            }
-            return string.Format("{0}·{1}｜{2}｜宝石槽{3}/4",
-                WeaponText.Weapon(part.Weapon), WeaponText.Slot(part.Slot), stat, part.SocketCount);
+            return WeaponText.PartTooltip(part);
         }
+
+        // ---------------- 自动化验证接口 ----------------
+
+        private Vector2 PointerCanvas()
+        {
+            return _useTestPointer ? _testPointerCanvas : UIRoot.ScreenToCanvas(Input.mousePosition);
+        }
+
+        /// <summary>测试用：注入 Canvas（左上原点）鼠标坐标；实际游玩不需要调用。</summary>
+        public void SetTestPointerCanvas(Vector2 canvasPosition)
+        {
+            _useTestPointer = true;
+            _testPointerCanvas = canvasPosition;
+        }
+        public void ClearTestPointer() => _useTestPointer = false;
+        public bool TooltipVisible => _tooltipRoot != null && _tooltipRoot.activeSelf;
+        public string TooltipContent => _tooltipText != null ? _tooltipText.text : string.Empty;
+        public bool TooltipAnchoredLeft => _tooltipAnchoredLeft;
+        public RectTransform TooltipRectTransform => _tooltipRoot != null ? (RectTransform)_tooltipRoot.transform : null;
+        public bool ContextMenuOpen => _menuOpen;
+        public bool SortButtonAvailable => _menuSortButton != null && _menuSortButton.gameObject.activeInHierarchy;
+
+        public bool IsNewPartHighlighted(int index)
+        {
+            return _partCells != null && index >= 0 && index < _partCells.Length
+                && _partCells[index].NewHighlight != null && _partCells[index].NewHighlight.gameObject.activeSelf;
+        }
+        public bool IsNewGemHighlighted(int index)
+        {
+            return _gemCells != null && index >= 0 && index < _gemCells.Length
+                && _gemCells[index].NewHighlight != null && _gemCells[index].NewHighlight.gameObject.activeSelf;
+        }
+        public Color NewHighlightColor => NewItemGold;
+        public bool IsArtifactPartHighlighted(int index) => _partCells != null && index >= 0 && index < _partCells.Length
+            && _partCells[index].ArtifactHighlight != null && _partCells[index].ArtifactHighlight.gameObject.activeSelf;
+        public bool IsArtifactEquipHighlighted(int slot) => _equipSlots != null && slot >= 0 && slot < 4
+            && _equipSlots[slot].ArtifactHighlight != null && _equipSlots[slot].ArtifactHighlight.gameObject.activeSelf;
+        public void TestShowPartBagTooltip(int index) => InspectPartBag(index);
+        public void TestShowGemBagTooltip(int index) => InspectGemBag(index);
+        public void TestShowEquipTooltip(int slot) => ShowTooltip(EquipTextSafe(slot), _equipSlots[slot], false);
+        public void TestShowSocketTooltip(int slot, int socket) => ShowTooltip(SocketTextSafe(slot, socket), _socketCells[slot * 4 + socket], false);
+        public void TestOpenBagContextMenu(int index, bool isGem) => OnBagCellClicked(index, isGem, PointerEventData.InputButton.Right);
+        public void TestInvokeSortFromMenu() { if (_menuOpen && _menuSortButton != null) _menuSortButton.onClick.Invoke(); }
     }
 }

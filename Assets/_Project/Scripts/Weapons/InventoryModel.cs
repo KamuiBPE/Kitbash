@@ -21,6 +21,11 @@ namespace Kitbash.Weapons
         /// <summary>宝石背包，-1 表示空。</summary>
         public readonly int[] GemsBag = new int[BagSize];
 
+        // 新获得标记：只记录「上一次打开背包之后、本次打开之前」进包的物品。
+        // 和物品同槽位保存，整理/丢弃/镶嵌时随物品移动或清除；关闭背包界面时由 UI 消费清空。
+        private readonly bool[] _newPartFlags = new bool[BagSize];
+        private readonly bool[] _newGemFlags = new bool[BagSize];
+
         public InventoryModel(WeaponRuntime weapon)
         {
             Weapon = weapon;
@@ -52,12 +57,13 @@ namespace Kitbash.Weapons
         }
 
         /// <summary>放入部件；背包满返回 false（6.4 的吸附逻辑会用到）。</summary>
-        public bool TryAddPart(PartInstance part)
+        public bool TryAddPart(PartInstance part, bool markNew = true)
         {
             for (int i = 0; i < BagSize; i++)
             {
                 if (PartsBag[i] != null) continue;
                 PartsBag[i] = part;
+                _newPartFlags[i] = markNew;
                 return true;
             }
             return false;
@@ -69,6 +75,7 @@ namespace Kitbash.Weapons
             {
                 if (GemsBag[i] >= 0) continue;
                 GemsBag[i] = (int)gem;
+                _newGemFlags[i] = true;
                 return true;
             }
             return false;
@@ -87,6 +94,7 @@ namespace Kitbash.Weapons
             var previous = Weapon.Parts[(int)slot];
             Weapon.Parts[(int)slot] = incoming;
             PartsBag[bagIndex] = previous;
+            _newPartFlags[bagIndex] = false;   // 旧装备回填不算新获得；被装上的新部件离开背包格
             Weapon.Recalculate();
             return true;
         }
@@ -124,6 +132,7 @@ namespace Kitbash.Weapons
             int previous = part.GemSlots[socketIndex];
             part.GemSlots[socketIndex] = incoming;
             GemsBag[bagIndex] = previous;
+            _newGemFlags[bagIndex] = false;   // 换上的是原装备宝石/空位，不保留新获得标记
             Weapon.Recalculate();
             return true;
         }
@@ -142,6 +151,7 @@ namespace Kitbash.Weapons
             {
                 if (GemsBag[i] >= 0) continue;
                 GemsBag[i] = gem;
+                _newGemFlags[i] = false;   // 拆下的旧宝石重新回包不算新获得
                 part.GemSlots[socketIndex] = -1;
                 Weapon.Recalculate();
                 return true;
@@ -155,6 +165,7 @@ namespace Kitbash.Weapons
             if (bagIndex < 0 || bagIndex >= BagSize) return false;
             if (PartsBag[bagIndex] == null) return false;
             PartsBag[bagIndex] = null;
+            _newPartFlags[bagIndex] = false;
             return true;
         }
 
@@ -164,7 +175,171 @@ namespace Kitbash.Weapons
             if (bagIndex < 0 || bagIndex >= BagSize) return false;
             if (GemsBag[bagIndex] < 0) return false;
             GemsBag[bagIndex] = -1;
+            _newGemFlags[bagIndex] = false;
             return true;
+        }
+
+        /// <summary>
+        /// 神器锻造的原子扣料：仅接受背包中两件同部位、不同武器且非神器的部件；消耗两件，产出神器放入背包。
+        /// 先完整验证再改动，失败不会吞材料或宝石。成品不算“新获得”金框，而是由常驻红色神器滤镜标识。
+        /// </summary>
+        public PartInstance ForgeParts(int leftIndex, int rightIndex)
+        {
+            if (leftIndex == rightIndex || leftIndex < 0 || rightIndex < 0 || leftIndex >= BagSize || rightIndex >= BagSize) return null;
+            var left = PartsBag[leftIndex];
+            var right = PartsBag[rightIndex];
+            if (!ArtifactForgeRules.Compatible(left, right)) return null;
+            var artifact = ArtifactForgeRules.Preview(left, right);
+            if (artifact == null) return null;
+            var overflow = ArtifactForgeRules.OverflowGems(left, right);
+            int gemRoom = 0;
+            for (int i = 0; i < BagSize; i++) if (GemsBag[i] < 0) gemRoom++;
+            if (overflow.Count > gemRoom) return null;
+
+            PartsBag[leftIndex] = null;
+            PartsBag[rightIndex] = null;
+            _newPartFlags[leftIndex] = false;
+            _newPartFlags[rightIndex] = false;
+            if (!TryAddPart(artifact, false))
+            {
+                // 两格刚刚已空出来，理论上不可能失败；若失败则完整回滚。
+                PartsBag[leftIndex] = left;
+                PartsBag[rightIndex] = right;
+                return null;
+            }
+            for (int g = 0; g < overflow.Count; g++)
+            {
+                for (int i = 0; i < BagSize; i++)
+                {
+                    if (GemsBag[i] >= 0) continue;
+                    GemsBag[i] = overflow[g];
+                    _newGemFlags[i] = false;
+                    break;
+                }
+            }
+            return artifact;
+        }
+
+        /// <summary>指定背包格里的部件是否是本次打开时要高亮的“新获得”物品。</summary>
+        public bool IsNewPart(int index)
+        {
+            return index >= 0 && index < BagSize && PartsBag[index] != null && _newPartFlags[index];
+        }
+
+        /// <summary>指定背包格里的宝石是否是本次打开时要高亮的“新获得”物品。</summary>
+        public bool IsNewGem(int index)
+        {
+            return index >= 0 && index < BagSize && GemsBag[index] >= 0 && _newGemFlags[index];
+        }
+
+        public int NewPartCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < BagSize; i++) if (IsNewPart(i)) n++;
+                return n;
+            }
+        }
+
+        public int NewGemCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < BagSize; i++) if (IsNewGem(i)) n++;
+                return n;
+            }
+        }
+
+        /// <summary>关闭背包界面时消费本次高亮；下次打开只显示那之后新捡到的物品。</summary>
+        public void ClearNewFlags()
+        {
+            System.Array.Clear(_newPartFlags, 0, _newPartFlags.Length);
+            System.Array.Clear(_newGemFlags, 0, _newGemFlags.Length);
+        }
+
+        /// <summary>玩家用鼠标查看过这个新部件：只消费该格的“新获得”提醒，不影响其他新物品。</summary>
+        public void MarkPartSeen(int index)
+        {
+            if (index >= 0 && index < BagSize) _newPartFlags[index] = false;
+        }
+
+        /// <summary>玩家用鼠标查看过这颗新宝石：只消费该格的“新获得”提醒。</summary>
+        public void MarkGemSeen(int index)
+        {
+            if (index >= 0 && index < BagSize) _newGemFlags[index] = false;
+        }
+
+        /// <summary>
+        /// 整理背包：部件包与宝石包都按「从上到下、从左到右」的现有顺序向索引 0 压紧，
+        /// 只填补空格、不改变任意两件物品的先后顺序；新获得标记跟随原物品移动。
+        /// </summary>
+        public bool SortBags()
+        {
+            bool changed = CompactPartsBag();
+            changed |= CompactGemBag();
+            return changed;
+        }
+
+        private bool CompactPartsBag()
+        {
+            bool changed = false;
+            int write = 0;
+            for (int read = 0; read < BagSize; read++)
+            {
+                var part = PartsBag[read];
+                bool isNew = _newPartFlags[read];
+                if (part == null) continue;
+                if (write != read)
+                {
+                    PartsBag[write] = part;
+                    PartsBag[read] = null;
+                    _newPartFlags[write] = isNew;
+                    _newPartFlags[read] = false;
+                    changed = true;
+                }
+                else _newPartFlags[write] = isNew;
+                write++;
+            }
+            while (write < BagSize)
+            {
+                if (PartsBag[write] != null || _newPartFlags[write]) changed = true;
+                PartsBag[write] = null;
+                _newPartFlags[write] = false;
+                write++;
+            }
+            return changed;
+        }
+
+        private bool CompactGemBag()
+        {
+            bool changed = false;
+            int write = 0;
+            for (int read = 0; read < BagSize; read++)
+            {
+                int gem = GemsBag[read];
+                bool isNew = _newGemFlags[read];
+                if (gem < 0) continue;
+                if (write != read)
+                {
+                    GemsBag[write] = gem;
+                    GemsBag[read] = -1;
+                    _newGemFlags[write] = isNew;
+                    _newGemFlags[read] = false;
+                    changed = true;
+                }
+                else _newGemFlags[write] = isNew;
+                write++;
+            }
+            while (write < BagSize)
+            {
+                if (GemsBag[write] >= 0 || _newGemFlags[write]) changed = true;
+                GemsBag[write] = -1;
+                _newGemFlags[write] = false;
+                write++;
+            }
+            return changed;
         }
 
         /// <summary>测试/调试：把整把武器换成随机组合，并同步引用。</summary>

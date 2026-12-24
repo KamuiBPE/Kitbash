@@ -8,7 +8,7 @@ using Kitbash.Weapons;
 namespace Kitbash.EditorTools
 {
     /// <summary>武器数值规则的自动化验收。</summary>
-    public static class WeaponValidation
+    public static partial class WeaponValidation
     {
         private const int Samples = 20000;
 
@@ -23,6 +23,12 @@ namespace Kitbash.EditorTools
             failures += CheckSocketLockOrder();
             failures += CheckPartRoleMapping();
             failures += CheckEquipSlotRules();
+            failures += CheckKatanaCatalogAndArt();
+            failures += CheckRound2TooltipAndInventory();
+            failures += CheckRound2AudioResources();
+            failures += CheckRound3AudioRevisions();
+            failures += CheckRound4Rules();
+            failures += CheckRound6Rules();
 
             Debug.Log("[WeaponValidation] 完成，失败 " + failures + " 项");
             EditorApplication.Exit(failures == 0 ? 0 : 1);
@@ -226,8 +232,8 @@ namespace Kitbash.EditorTools
             fails += ExpectRole(b.SkillQType, WeaponType.Axe, "后→Q 用例2");
             fails += ExpectRole(b.SkillEType, WeaponType.Spear, "末→E 用例2");
 
-            // 用例 3：三套纯武器四招都与整套类型一致（初始武器行为不回归）
-            foreach (WeaponType pure in new[] { WeaponType.KnightSword, WeaponType.Spear, WeaponType.Axe })
+            // 用例 3：四套纯武器四招都与整套类型一致（含新增太刀；初始武器行为不回归）
+            foreach (WeaponType pure in WeaponCatalog.AllWeaponTypes)
             {
                 var w = WeaponFactory.CreateDefault(pure);
                 fails += ExpectRole(w.NormalAttackType, pure, pure + " 普攻");
@@ -247,6 +253,13 @@ namespace Kitbash.EditorTools
             fails += ExpectRole(c.HeavyAttackType, WeaponType.Spear, "交换后 中→重击 不受影响");
             fails += ExpectRole(c.SkillQType, WeaponType.Axe, "交换后 后→Q 不受影响");
 
+            // 用例 5：太刀与其它武器混搭时仍然按位置各管各的招式
+            var d = MakeWeapon(WeaponType.Katana, WeaponType.Axe, WeaponType.Katana, WeaponType.Katana);
+            fails += ExpectRole(d.NormalAttackType, WeaponType.Katana, "混搭太刀首→普攻");
+            fails += ExpectRole(d.HeavyAttackType, WeaponType.Axe, "混搭太刀中位是巨斧→重击仍归巨斧");
+            fails += ExpectRole(d.SkillQType, WeaponType.Katana, "混搭太刀后→Q");
+            fails += ExpectRole(d.SkillEType, WeaponType.Katana, "混搭太刀末→E");
+
             return fails;
         }
 
@@ -255,6 +268,66 @@ namespace Kitbash.EditorTools
             if (actual == expected) return 0;
             Debug.LogError(string.Format("[WeaponValidation] 部位职责错误 {0}: 期望={1} 实际={2}", label, expected, actual));
             return 1;
+        }
+
+        /// <summary>太刀目录/名称/四部位贴图/随机掉落覆盖：新类型像其他武器一样完整接入。</summary>
+        private static int CheckKatanaCatalogAndArt()
+        {
+            int fails = 0;
+            if (WeaponText.Weapon(WeaponType.Katana) != "太刀" || WeaponCatalog.PrefixOf(WeaponType.Katana) != "katana")
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 太刀名称或贴图前缀错误");
+            }
+            if (WeaponCatalog.AllWeaponTypes.Length != 4 || WeaponCatalog.AllWeaponTypes[3] != WeaponType.Katana)
+            {
+                fails++;
+                Debug.LogError("[WeaponValidation] 太刀未追加在武器枚举末尾，可能破坏旧存档编号");
+            }
+            foreach (PartSlot slot in new[] { PartSlot.Head, PartSlot.Mid, PartSlot.Rear, PartSlot.Tip })
+            {
+                foreach (int size in new[] { 16, 34 })
+                {
+                    var sprite = WeaponCatalog.LoadSprite(WeaponType.Katana, slot, size);
+                    if (sprite == null || sprite.texture.width != size || sprite.texture.height != size)
+                    {
+                        fails++;
+                        Debug.LogError("[WeaponValidation] 太刀贴图缺失或尺寸错误: " + WeaponCatalog.SpritePath(WeaponType.Katana, slot, size));
+                    }
+                }
+            }
+            var kit = WeaponFactory.CreateDefault(WeaponType.Katana);
+            for (int i = 0; i < 4; i++)
+            {
+                if (kit.Parts[i].Weapon != WeaponType.Katana || kit.Parts[i].Slot != (PartSlot)i || !kit.IsComplete)
+                {
+                    fails++;
+                    Debug.LogError("[WeaponValidation] 太刀初始整套四部位构造错误 index=" + i);
+                }
+            }
+            // 随机部件要覆盖全部四种武器，太刀不能只存在于枚举里而掉不出来。
+            var rng = new System.Random(20261223);
+            var counts = new int[WeaponCatalog.AllWeaponTypes.Length];
+            const int rolls = 40000;
+            for (int i = 0; i < rolls; i++)
+            {
+                var part = WeaponFactory.CreateRandomPart(1, PartSlot.Head, rng);
+                int index = System.Array.IndexOf(WeaponCatalog.AllWeaponTypes, part.Weapon);
+                if (index < 0) { fails++; break; }
+                counts[index]++;
+            }
+            for (int i = 0; i < counts.Length; i++)
+            {
+                float ratio = counts[i] / (float)rolls;
+                if (Mathf.Abs(ratio - 0.25f) > 0.015f)
+                {
+                    fails++;
+                    Debug.LogError("[WeaponValidation] 随机部件武器分布异常 type=" + (WeaponType)i + " ratio=" + ratio);
+                }
+            }
+            Debug.Log("[WeaponValidation] Katana art16/art34=OK bag/drop/hand and equip slot; random drop ratios=" +
+                string.Join("/", counts));
+            return fails;
         }
 
         /// <summary>

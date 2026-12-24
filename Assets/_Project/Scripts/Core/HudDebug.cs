@@ -34,11 +34,22 @@ namespace Kitbash
         private GameObject _chargeRoot, _bossRoot, _dyingRoot;
         private TMP_Text _hpText, _techText, _healText, _bossText;
         private TMP_Text _weaponLabel, _infoLabel, _goldLabel, _lobbyLabel, _promptLabel;
+        private BuffHud _qBuffHud;
+        public BuffHud QBuffHud => _qBuffHud;
 
         private const float BarsWidth = 90f;   // 反馈 #3：原来的 150 → 60%
         private const float BarHeight = 16f;   // 12 号数字的行高正好 16，再矮就会夹字
         private const float BarY2 = 23f;
         private const float BarY3 = 41f;
+        // 本轮：蓄力条下移靠近角色。角色贴图32px高（中心上下各16px），条高6px；
+        // 条底边距头顶12px ⇒ 条底边在角色中心上方28px，条顶边在34px（比原来48px下移14px）。
+        public const float ChargeBarWidth = 34f;
+        public const float ChargeBarHeight = 6f;
+        public const float ActorHalfHeightPixels = 16f;
+        public const float ChargeBarHeadGapPixels = 12f;
+        public const float ChargeBarTopAboveActorPixels = ActorHalfHeightPixels + ChargeBarHeadGapPixels + ChargeBarHeight;
+        public bool ChargeBarVisible => _chargeRoot != null && _chargeRoot.activeSelf;
+        public Vector2 ChargeBarAnchoredPosition => _chargeRoot != null ? ((RectTransform)_chargeRoot.transform).anchoredPosition : Vector2.zero;
 
         public void Bind(PlayerController player) => _player = player;
         public void BindCombat(PlayerCombat combat) => _combat = combat;
@@ -155,7 +166,7 @@ namespace Kitbash
             var chargeRoot = UIBuilder.Node(_hudRoot, "ChargeBar");
             chargeRoot.anchorMin = chargeRoot.anchorMax = new Vector2(0f, 1f);
             chargeRoot.pivot = new Vector2(0f, 1f);
-            chargeRoot.sizeDelta = new Vector2(34f, 6f);
+            chargeRoot.sizeDelta = new Vector2(ChargeBarWidth, ChargeBarHeight);
             _chargeRoot = chargeRoot.gameObject;
             var chargeBack = UIBuilder.Solid(chargeRoot, "Back", new Color(0f, 0f, 0f, 0.72f));
             UIRoot.Stretch(chargeBack.rectTransform);
@@ -181,6 +192,12 @@ namespace Kitbash
                 TextAlignmentOptions.Center, outline: true);
             UIRoot.Stretch(dyingText.rectTransform);
             _dyingRoot.SetActive(false);
+
+            // 第四轮：Q 增益图标（底部居中、主题色液面、悬停说明）作为HUD子物体，跟HUD一同显隐/暂停。
+            var buffGo = new GameObject("QBuffHud", typeof(RectTransform));
+            buffGo.transform.SetParent(_hudRoot, false);
+            _qBuffHud = buffGo.AddComponent<BuffHud>();
+            _qBuffHud.Bind(_combat);
         }
 
 
@@ -213,6 +230,7 @@ namespace Kitbash
         private void RefreshDynamic()
         {
             if (_hudRoot == null) return;
+            if (_qBuffHud != null) _qBuffHud.Bind(_combat);
 
             if (_combat != null && _combat.Health != null)
             {
@@ -242,13 +260,14 @@ namespace Kitbash
             if (charging)
             {
                 _chargeFill.fillAmount = Mathf.Clamp01(_combat.ChargeRatio);
-                Vector3 sp = Camera.main.WorldToScreenPoint(_player.transform.position + Vector3.up * 1.5f);
+                Vector3 sp = Camera.main.WorldToScreenPoint(_player.transform.position
+                    + Vector3.up * (ChargeBarTopAboveActorPixels / PixelArt.PPU));
                 // 屏幕坐标（左下原点 / 像素）→ Canvas 坐标（左上原点 / 单位）
                 float scale = Screen.height / UIRoot.DesignHeight;
                 float cx = sp.x / scale;
                 float cy = (Screen.height - sp.y) / scale;
                 var rt = (RectTransform)_chargeRoot.transform;
-                rt.anchoredPosition = new Vector2(cx - 17f, -cy);
+                rt.anchoredPosition = new Vector2(cx - ChargeBarWidth * 0.5f, -cy);
             }
 
             // Boss 血条

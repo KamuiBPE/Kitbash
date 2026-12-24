@@ -16,6 +16,10 @@ namespace Kitbash.Weapons
         /// </summary>
         private const float PartSpacing = 15f / 32f;
         private readonly float[] _offsets = { PartSpacing * 3f, PartSpacing * 2f, PartSpacing, 0f }; // 首/中/后/末，末在原点
+        /// <summary>16×16 贴图在 PPU=32 下的边长。</summary>
+        private const float PartSize = 0.5f;
+        /// <summary>从握持轴（末件中心）到刀尖的本地长度，用于让刀的判定位与刀光跟着刀尖。</summary>
+        public const float BladeLength = PartSpacing * 3f + PartSize * 0.5f;
         private WeaponRuntime _weapon;
         private int _lastVersion = -1;
 
@@ -31,6 +35,32 @@ namespace Kitbash.Weapons
         private float _thrustDistance;
         private Vector2 _thrustDir;
         private Vector3 _basePosition;
+        private bool _guardPose;
+        private float _guardTwitchTime = -1f;
+        private const float GuardTwitchDuration = 0.12f;
+
+        /// <summary>刀尖世界坐标（只读）：按当前武器朝向与前后位移换算。</summary>
+        public Vector3 BladeTipWorld => transform.position + transform.up * BladeLength;
+        /// <summary>按指定方向计算当前刀/枪尖世界坐标（包含此刻前伸位移，不依赖可能尚未转到位的局部旋转）。</summary>
+        public Vector3 BladeTipWorldAlong(Vector2 direction)
+        {
+            Vector2 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : _aim;
+            return transform.position + (Vector3)(dir * BladeLength);
+        }
+        /// <summary>武器处于静止挂点（没在前后突刺位移）时，沿给定瞄准方向的刀尖世界坐标；太刀E剑气由此出发。</summary>
+        public Vector3 RestBladeTipWorld(Vector2 direction)
+        {
+            Vector2 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : _aim;
+            Vector3 restPivot = transform.parent != null ? transform.parent.TransformPoint(_basePosition) : transform.position - (_guardPose ? Vector3.zero : transform.localPosition - _basePosition);
+            return restPivot + (Vector3)(dir * BladeLength);
+        }
+
+        /// <summary>是否正横刀格挡/招架（自动化与表现检查用）。</summary>
+        public bool IsGuardPose => _guardPose;
+        /// <summary>右键每按一次抖刀计数；没后摇，可无限叠按。</summary>
+        public int GuardTwitchCount { get; private set; }
+        /// <summary>当前抖刀姿态的瞬时角偏移（度），静态格挡时为0。</summary>
+        public float GuardTwitchOffsetDegrees { get; private set; }
 
         public void Build()
         {
@@ -64,6 +94,38 @@ namespace Kitbash.Weapons
             }
         }
 
+        /// <summary>
+        /// 太刀中部格挡/招架：把整把刀横置在角色面前，暂停瞄准旋转、挥砍与突刺。
+        /// 解除后下一帧恢复为指向鼠标的常态；刀四段的贴图完全沿用原来的 16×16 部件，不换图。
+        /// </summary>
+        public void SetGuardPose(bool active)
+        {
+            if (_guardPose == active) return;
+            _guardPose = active;
+            _swingTime = -1f;
+            _thrusting = false;
+            _guardTwitchTime = -1f;
+            GuardTwitchOffsetDegrees = 0f;
+            transform.localPosition = _basePosition;
+            if (active) transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+        }
+
+        /// <summary>取消当前普攻挥扫/重击蓄势等普通动作表现，不改格挡姿态；供普攻↔重击互相取消时立刻收刀。</summary>
+        public void CancelMotion()
+        {
+            _swingTime = -1f;
+            _thrusting = false;
+            if (!_guardPose) transform.localPosition = _basePosition;
+        }
+
+        /// <summary>太刀右键“抖刀”：每次按下重新触发一次短促的横刀抖动，没有冷却/后摇。</summary>
+        public void PlayGuardTwitch()
+        {
+            if (!_guardPose) return;
+            GuardTwitchCount++;
+            _guardTwitchTime = 0f;
+        }
+
         /// <summary>每帧由 PlayerCombat 传入鼠标方向。</summary>
         public void SetAim(Vector2 direction)
         {
@@ -78,6 +140,7 @@ namespace Kitbash.Weapons
         public void PlaySwing(float arcDeg, float duration)
         {
             if (_thrusting) return;
+            if (_guardPose) SetGuardPose(false);
             _swingStartAngle = AngleOf(_aim) - 90f - arcDeg * 0.5f;
             _swingArc = arcDeg;
             _swingDuration = Mathf.Max(0.05f, duration);
@@ -88,12 +151,15 @@ namespace Kitbash.Weapons
         public void PlayThrust(Vector2 direction, float distance, float duration)
         {
             // 打断残留的挥砍进度，避免突刺结束后又莫名其妙接上半次挥砍
+            if (_guardPose) SetGuardPose(false);
             _swingTime = -1f;
             _thrusting = true;
             _thrustTime = 0f;
             _thrustDuration = Mathf.Max(0.05f, duration);
             _thrustDistance = distance;
             _thrustDir = direction.sqrMagnitude > 0.0001f ? direction.normalized : _aim;
+            // 突刺方向被锁定的同一帧就让整把武器朝向它，避免仍指向上一招的鼠标方向。
+            transform.localRotation = Quaternion.Euler(0f, 0f, AngleOf(_thrustDir) - 90f);
         }
 
         /// <summary>是否正在播放挥砍（自动化验证特效时机用）。</summary>
@@ -108,8 +174,31 @@ namespace Kitbash.Weapons
             // 用 WeaponRuntime.Version 做脏标记，任何改动路径（背包装备、交换、宝石、换整把武器）都能覆盖到。
             if (_weapon != null && _weapon.Version != _lastVersion) Refresh();
 
+            if (_guardPose)
+            {
+                // 刀横放：本地 +Y（刀尖方向）旋到世界 -X，刀身横跨角色面前。
+                Vector3 guardPos = _basePosition;
+                float twitchAngle = 0f;
+                if (_guardTwitchTime >= 0f)
+                {
+                    _guardTwitchTime += Time.deltaTime / GuardTwitchDuration;
+                    float t = Mathf.Clamp01(_guardTwitchTime);
+                    float envelope = 1f - t;
+                    // 两次快速往返，振幅随进度衰减；每次按下重新从0相位开始，所以连点会连续“抖”。
+                    twitchAngle = Mathf.Sin(t * Mathf.PI * 4f) * envelope * 7f;
+                    guardPos.y += Mathf.Sin(t * Mathf.PI * 2f) * envelope * 0.035f;
+                    if (_guardTwitchTime >= 1f) _guardTwitchTime = -1f;
+                }
+                GuardTwitchOffsetDegrees = twitchAngle;
+                transform.localPosition = guardPos;
+                transform.localRotation = Quaternion.Euler(0f, 0f, 90f + twitchAngle);
+                return;
+            }
+            GuardTwitchOffsetDegrees = 0f;
+
             if (_thrusting)
             {
+                transform.localRotation = Quaternion.Euler(0f, 0f, AngleOf(_thrustDir) - 90f);
                 _thrustTime += Time.deltaTime / _thrustDuration;
                 float k = Mathf.Sin(Mathf.Clamp01(_thrustTime) * Mathf.PI);
                 transform.localPosition = _basePosition + (Vector3)(_thrustDir * (_thrustDistance * k));

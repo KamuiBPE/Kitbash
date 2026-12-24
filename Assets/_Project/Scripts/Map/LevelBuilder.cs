@@ -31,7 +31,7 @@ namespace Kitbash.Map
         private const int CornerOrder = -49;
 
         /// <summary>
-        /// 初始房（策划案 3.7）：10×8 的大厅，只有一个入口，入口旁的三个武器架。
+        /// 初始房（策划案 3.7）：10×8 的大厅，只有一个入口，入口旁陈列全部四种武器。
         /// 固定放在远处坐标，避免和第一层出生点重叠；进入地牢时整体隐藏。
         /// 尺寸取偶数砖块，保证四边都落在整格边界上。
         /// </summary>
@@ -91,19 +91,24 @@ namespace Kitbash.Map
             portalSr.sprite = PixelArt.PortalSprite();
             portalSr.sortingOrder = 2;
 
-            // 入口旁三个武器架
+            // 入口旁四个武器架（骑士剑/长枪/巨斧/太刀）。四种武器竖着排列总高略超过 7.5 单位，
+            // 把间距从 2 收到 1.9、整体铺在两侧墙内，最后一把太刀仍完整落在地板上。
             // 反馈 #1：不再用程序化图标，直接拿 16×16 的真素材，按「首 / 中 / 后 / 末」从上到下一段段摞好，
             // 和局内手持武器的装配方式（WeaponView 的 offsets）保持一致。
             var rackOffsets = new[] { 45f / 32f, 30f / 32f, 15f / 32f, 0f };   // 首在最上、末在最下，间距 15/32
-            var rackPositions = new Vector3[3];
-            for (int i = 0; i < 3; i++)
+            var rackTypes = Weapons.WeaponCatalog.AllWeaponTypes;
+            var rackPositions = new Vector3[rackTypes.Length];
+            const float rackSpacing = 1.9f;
+            const float rackBottomOrigin = -3.6f;
+            for (int i = 0; i < rackTypes.Length; i++)
             {
                 var display = new GameObject("WeaponDisplay_" + i);
                 display.transform.SetParent(root, false);
-                display.transform.position = new Vector2(xMin + 4.5f, yMax - 2.5f - i * 2f);
+                float rackY = rackBottomOrigin + (rackTypes.Length - 1 - i) * rackSpacing;
+                display.transform.position = new Vector2(xMin + 4.5f, rackY);
                 rackPositions[i] = display.transform.position;
 
-                var type = (Weapons.WeaponType)i;
+                var type = rackTypes[i];
                 for (int s = 0; s < 4; s++)
                 {
                     var partGo = new GameObject("Part_" + (Weapons.PartSlot)s);

@@ -31,7 +31,8 @@ namespace Kitbash.Weapons
         {
             return new PartInstance
             {
-                Weapon = (WeaponType)rng.Next(3),
+                // 太刀加入掉落池：与骑士剑/长枪/巨斧等概率（各 25%）。
+                Weapon = WeaponCatalog.AllWeaponTypes[rng.Next(WeaponCatalog.AllWeaponTypes.Length)],
                 Slot = slot,
                 StatValue = WeaponCatalog.RollStatValue(slot, layer, rng),
                 SocketCount = WeaponCatalog.RollSocketCount(layer, rng),

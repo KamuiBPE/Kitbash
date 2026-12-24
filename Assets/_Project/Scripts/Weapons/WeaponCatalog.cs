@@ -11,6 +11,12 @@ namespace Kitbash.Weapons
     {
         public static readonly string[] SlotKeys = { "head", "mid", "rear", "tip" };
 
+        /// <summary>全部可掉落/可选武器（顺序与旧存档的 WeaponType 数值一致）。</summary>
+        public static readonly WeaponType[] AllWeaponTypes =
+        {
+            WeaponType.KnightSword, WeaponType.Spear, WeaponType.Axe, WeaponType.Katana
+        };
+
         // ---------------- 词条档位（5.4） ----------------
 
         /// <summary>攻击：低/中/高三档，档内等概率。</summary>
@@ -81,6 +87,7 @@ namespace Kitbash.Weapons
             {
                 case WeaponType.Spear: return "spear";
                 case WeaponType.Axe: return "axe";
+                case WeaponType.Katana: return "katana";
                 default: return "sword";
             }
         }

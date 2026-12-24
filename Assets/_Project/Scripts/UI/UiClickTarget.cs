@@ -16,7 +16,21 @@ namespace Kitbash.UI
         public Action OnHoverEnter;
         public Action OnHoverExit;
 
-        public void OnPointerClick(PointerEventData eventData) => OnClick?.Invoke(eventData.button);
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            // 背包格子等非 Button 的自定义点击层也使用同一套 UI 点击音效。
+            Sfx.PlayUiClick();
+            OnClick?.Invoke(eventData.button);
+        }
+        public void OnPointerEnter(PointerEventData eventData) => OnHoverEnter?.Invoke();
+        public void OnPointerExit(PointerEventData eventData) => OnHoverExit?.Invoke();
+    }
+
+    /// <summary>只关心悬停进出、不响应点击/不播点击音的HUD元素（Q增益图标用）。</summary>
+    public class UiHoverTarget : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public Action OnHoverEnter;
+        public Action OnHoverExit;
         public void OnPointerEnter(PointerEventData eventData) => OnHoverEnter?.Invoke();
         public void OnPointerExit(PointerEventData eventData) => OnHoverExit?.Invoke();
     }

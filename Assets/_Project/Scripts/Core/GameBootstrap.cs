@@ -61,6 +61,7 @@ namespace Kitbash
         private WeaponView _weaponView;
         private InventoryModel _inventory;
         private InventoryUI _inventoryUI;
+        private ForgeUI _forgeUI;
         private Health _playerHealth;
         private PlayerCombat _combat;
         private ShopDialogUI _shopDialog;
@@ -79,12 +80,14 @@ namespace Kitbash
 
         private int _seed;
         private int _layer = 1;
-        private bool _merchantSeen;
-        private bool _chestSeen;
+        private int _merchantCount;
+        private int _chestCount;
+        private bool _forgeGenerated;
 
         private void Awake()
         {
             Instance = this;
+            Sfx.Ensure(gameObject);   // 最先建立音频实例与 AudioListener，后续 UI/战斗才能随时发声
             Application.targetFrameRate = 60;
             // UIFont.Warmup();
 
@@ -270,6 +273,11 @@ namespace Kitbash
                 if (_hud != null) _hud.Visible = !bagOpen;
                 if (bagOpen) return;
             }
+            if (_forgeUI != null && _forgeUI.IsOpen)
+            {
+                if (_hud != null) _hud.Visible = false;
+                return;
+            }
 
             // 初始房：走到武器架旁按 F 选武器；走到入口门旁按 F 进入地牢
             if (_inLobby)
@@ -287,10 +295,11 @@ namespace Kitbash
                 return;
             }
 
-            // 地牢内：站在出口传送门旁按 F 进入下一层；数字键 1/2/3 是调试换武器
+            // 地牢内：站在出口传送门旁按 F 进入下一层；数字键 1/2/3/4 是调试换武器
             if (Input.GetKeyDown(KeyCode.Alpha1)) SelectWeapon(WeaponType.KnightSword);
             if (Input.GetKeyDown(KeyCode.Alpha2)) SelectWeapon(WeaponType.Spear);
             if (Input.GetKeyDown(KeyCode.Alpha3)) SelectWeapon(WeaponType.Axe);
+            if (Input.GetKeyDown(KeyCode.Alpha4)) SelectWeapon(WeaponType.Katana);
             if (Input.GetKeyDown(KeyCode.F1)) DebugGrantPart();
             if (Input.GetKeyDown(KeyCode.F2)) DebugGrantGem();
 
@@ -318,7 +327,7 @@ namespace Kitbash
             for (int i = 0; i < _rackPositions.Length; i++)
             {
                 if (Vector2.Distance(_player.transform.position, _rackPositions[i]) > 0.9f) continue;
-                SelectWeapon((WeaponType)i);
+                if (i < WeaponCatalog.AllWeaponTypes.Length) SelectWeapon(WeaponCatalog.AllWeaponTypes[i]);
                 return true;
             }
             return false;
@@ -351,6 +360,16 @@ namespace Kitbash
             _inventory = new InventoryModel(_weapon);
             _inventoryUI = gameObject.AddComponent<InventoryUI>();
             _inventoryUI.Model = _inventory;
+            _forgeUI = gameObject.AddComponent<ForgeUI>();
+            _forgeUI.Bind(_inventory, this);
+        }
+
+        public ForgeUI ForgeUI => _forgeUI;
+        public void OpenForge()
+        {
+            if (_forgeUI == null || _dying || Phase != GamePhase.Playing) return;
+            _forgeUI.Open();
+            if (_hud != null) _hud.Visible = false;
         }
 
         /// <summary>在出生点周围放三个练习木桩，M4 用于验证战斗数值（M6 换成真正小怪）。</summary>
@@ -396,7 +415,26 @@ namespace Kitbash
                 var room = graph.Rooms[i];
                 if (room.Type == RoomType.Chest) CreateChest(room);
                 else if (room.Type == RoomType.Merchant) CreateMerchantCamp(room);
+                else if (room.Type == RoomType.Forge) CreateForgeRoom(room);
             }
+        }
+
+        private void CreateForgeRoom(RoomNode room)
+        {
+            var circle = new GameObject("ForgeMagicCircle");
+            circle.transform.SetParent(_levelRoot, false);
+            circle.transform.position = room.Center;
+            var csr = circle.AddComponent<SpriteRenderer>();
+            csr.sprite = ForgeVisuals.MagicCircle();
+            csr.sortingOrder = -20;
+
+            var anvil = new GameObject("ForgeAnvil");
+            anvil.transform.SetParent(_levelRoot, false);
+            anvil.transform.position = room.Center + new Vector2(0f, 0.35f);
+            var asr = anvil.AddComponent<SpriteRenderer>();
+            asr.sprite = ForgeVisuals.Anvil();
+            asr.sortingOrder = 3;
+            var station = anvil.AddComponent<ForgeStation>();
         }
 
         private void CreateChest(RoomNode room)
@@ -609,7 +647,7 @@ namespace Kitbash
                     }
                 }
 
-                enemyRoom.Setup(room.WorldRect, list, _player.transform, _combat, room.Type == RoomType.Boss);
+                enemyRoom.Setup(room.WorldRect, list, _player.transform, _combat, room.Type == RoomType.Boss, graph, room.Id);
             }
         }
 
@@ -695,9 +733,27 @@ namespace Kitbash
 
         /// <summary>Boss 血量（测试用）。</summary>
         public Health BossHealth => _bossHealth;
+        /// <summary>当前 Boss 控制器（测试用；未生成时为 null）。</summary>
+        public BossBrain Boss => _boss;
 
         /// <summary>HUD（测试用）。</summary>
         public HudDebug Hud => _hud;
+        public MenuUI Menu => _menuUI;
+
+        /// <summary>初始房复活/切层瞬移的验收状态：显隐、真实可见的精灵数、重生点与死亡停顿。</summary>
+        public Vector3 LobbySpawnPoint => _lobbySpawn;
+        public bool IsDying => _dying;
+        public int ActiveLobbySpriteCount
+        {
+            get
+            {
+                if (_lobbyRoot == null || !_lobbyRoot.gameObject.activeInHierarchy) return 0;
+                int count = 0;
+                foreach (var sr in _lobbyRoot.GetComponentsInChildren<SpriteRenderer>(false))
+                    if (sr != null && sr.enabled && sr.gameObject.activeInHierarchy && sr.sprite != null) count++;
+                return count;
+            }
+        }
 
         /// <summary>测试用：直接让玩家死亡，验证金币归零与层数回到初始房（第五轮反馈 #4）。</summary>
         public void DebugKillPlayer()
@@ -724,6 +780,7 @@ namespace Kitbash
             _dying = true;
             _deathTimer = 1.5f;
             if (_player != null) _player.enabled = false;
+            if (_player != null) _player.FreezeMotion();
             if (_combat != null) _combat.enabled = false;
             // 反馈 #4：死亡金币归零，右上角层数回初始房（HUD 文本由 _inLobby 决定）
             Gold = 0;
@@ -753,7 +810,8 @@ namespace Kitbash
             if (_player != null) _player.enabled = true;
             if (_combat != null) _combat.enabled = true;
             if (_hud != null) _hud.SetDying(false);
-            EnterLobby();
+            // 死亡会销毁地牢层根节点；复活时不复用可能已失活/失步的旧大厅节点，而是立即重建一张干净的大厅。
+            EnterLobby(true);
             _combat.SetWeapon(_weapon);
         }
 
@@ -786,7 +844,7 @@ namespace Kitbash
         /// <summary>打开宝箱：按 5.7 产出部件与宝石。</summary>
         public void OpenChest(Chest chest)
         {
-            int layer = Mathf.Clamp(chest.Layer, 1, 3);
+            int layer = Mathf.Clamp(chest.Layer, 1, 4);
             int partCount = LootService.RollChestPartCount(_lootRng);
             int gemCount = LootService.RollChestGemCount(_lootRng);
 
@@ -799,7 +857,7 @@ namespace Kitbash
         /// <summary>击杀掉落：金币 + 部件 + 宝石（5.3）。</summary>
         public void SpawnKillLoot(Vector2 position, int layer, WeaponRuntime weapon)
         {
-            layer = Mathf.Clamp(layer, 1, 3);
+            layer = Mathf.Clamp(layer, 1, 4);
             int alchemy = weapon != null ? weapon.AlchemyGoldPerKill : 0;
             int gold = LootService.RollGold(layer, _lootRng, alchemy);
             SpawnGoldCoins(position, gold);
@@ -881,7 +939,7 @@ namespace Kitbash
         /// <summary>调试：给背包一颗随机部件（F1）。</summary>
         public void DebugGrantPart()
         {
-            var part = WeaponFactory.CreateRandomPart(Mathf.Clamp(_layer, 1, 3), _debugRng);
+            var part = WeaponFactory.CreateRandomPart(Mathf.Clamp(_layer, 1, 4), _debugRng);
             bool ok = _inventory.TryAddPart(part);
             Debug.Log("[Inventory] grant part " + part.Weapon + " " + part.Slot + " ok=" + ok);
         }
@@ -903,8 +961,16 @@ namespace Kitbash
         }
 
         /// <summary>进入初始房（大厅）：建筑一次后常驻，进入地牢时隐藏。</summary>
-        private void EnterLobby()
+        private void EnterLobby(bool rebuild = false)
         {
+            if (rebuild && _lobbyRoot != null)
+            {
+                // 先立刻隐藏，再销毁旧根；避免延迟销毁的这一帧与新大厅重叠，也确保没有任何旧状态被复用。
+                _lobbyRoot.gameObject.SetActive(false);
+                Destroy(_lobbyRoot.gameObject);
+                _lobbyRoot = null;
+                _lobbyPortal = null;
+            }
             if (_lobbyRoot == null)
             {
                 LevelBuilder.BuiltLobby lobby = LevelBuilder.BuildLobby(transform);
@@ -916,7 +982,8 @@ namespace Kitbash
 
             _lobbyRoot.gameObject.SetActive(true);
             _inLobby = true;
-            _player.transform.position = _lobbySpawn;
+            // 必须同时同步Rigidbody2D位置/速度并重置插值；只改Transform在插值刚体上会回弹到旧死亡坐标（空白地图）。
+            if (_player != null) _player.Teleport(_lobbySpawn);
             _minimap.Visible = false;
             _hud.SetLobby(true);
             // 第七轮 #3：初始房内所有武器技能不消耗技力
@@ -940,8 +1007,9 @@ namespace Kitbash
             _seed = useFixedSeed ? fixedSeed : System.Environment.TickCount;
             _lootRng = new System.Random(_seed);
             _layer = 1;
-            _merchantSeen = false;
-            _chestSeen = false;
+            _merchantCount = 0;
+            _chestCount = 0;
+            _forgeGenerated = false;
             LoadLayer();
         }
 
@@ -953,7 +1021,7 @@ namespace Kitbash
             // 第七轮 #3：进了地牢就恢复正常的技力消耗
             if (_combat != null) _combat.FreeSkills = false;
 
-            _graph = MapGenerator.Generate(_layer, _seed, _merchantSeen, _chestSeen);
+            _graph = MapGenerator.Generate(_layer, _seed, _merchantCount, _chestCount, _forgeGenerated);
             LevelBuilder.BuiltLevel built = LevelBuilder.Build(_graph, transform);
             _levelRoot = built.Root;
             _portal = built.Portal;
@@ -961,7 +1029,7 @@ namespace Kitbash
             SpawnRoomObjects(_graph);
             SpawnEnemies(_graph);
 
-            _player.transform.position = _graph.Get(_graph.SpawnId).Center;
+            if (_player != null) _player.Teleport(_graph.Get(_graph.SpawnId).Center);
 
             _combat.SetLayer(_layer);
             if (HasArg("-autotest")) SpawnTrainingDummies(_graph.Get(_graph.SpawnId));
@@ -977,16 +1045,18 @@ namespace Kitbash
         /// <summary>进入下一层；第三层打完回到第一层并换种子（完整流程在 M6 接 Boss）。</summary>
         public void NextLayer()
         {
-            _merchantSeen |= HasType(RoomType.Merchant);
-            _chestSeen |= HasType(RoomType.Chest);
+            _merchantCount += HasType(RoomType.Merchant) ? 1 : 0;
+            _chestCount += HasType(RoomType.Chest) ? 1 : 0;
+            _forgeGenerated |= HasType(RoomType.Forge);
 
             _layer++;
-            if (_layer > 3)
+            if (_layer > 4)
             {
                 _seed = System.Environment.TickCount;
                 _layer = 1;
-                _merchantSeen = false;
-                _chestSeen = false;
+                _merchantCount = 0;
+                _chestCount = 0;
+                _forgeGenerated = false;
             }
             if (_loading != null) _loading.Show(0.7f);
             LoadLayer();
@@ -1003,11 +1073,13 @@ namespace Kitbash
 
         /// <summary>当前层地图（自动化测试与调试使用）。</summary>
         public RoomGraph Graph => _graph;
+        public Transform Portal => _portal;
+        public bool InDungeon => !_inLobby;
 
         /// <summary>调试/测试：直接跳到指定层（不结算跨层状态）。</summary>
         public void DebugLoadLayer(int layer)
         {
-            _layer = Mathf.Clamp(layer, 1, 3);
+            _layer = Mathf.Clamp(layer, 1, 4);
             if (_loading != null) _loading.Show(0.5f);
             LoadLayer();
         }
@@ -1042,14 +1114,16 @@ namespace Kitbash
             _seed = useFixedSeed ? fixedSeed : System.Environment.TickCount;
             _lootRng = new System.Random(_seed);
             _layer = 1;
-            _merchantSeen = false;
-            _chestSeen = false;
+            _merchantCount = 0;
+            _chestCount = 0;
+            _forgeGenerated = false;
 
             for (int i = 0; i < InventoryModel.BagSize; i++)
             {
                 _inventory.PartsBag[i] = null;
                 _inventory.GemsBag[i] = -1;
             }
+            _inventory.ClearNewFlags();
 
             SelectWeapon(WeaponType.KnightSword);
 
@@ -1088,9 +1162,10 @@ namespace Kitbash
         private void ApplySave(RunSave save)
         {
             _seed = save.seed;
-            _layer = Mathf.Clamp(save.layer, 1, 3);
-            _merchantSeen = save.merchantSeen;
-            _chestSeen = save.chestSeen;
+            _layer = Mathf.Clamp(save.layer, 1, 4);
+            _merchantCount = save.merchantCount > 0 ? save.merchantCount : (save.merchantSeen ? 1 : 0);
+            _chestCount = save.chestCount > 0 ? save.chestCount : (save.chestSeen ? 1 : 0);
+            _forgeGenerated = save.forgeGenerated;
             Gold = save.gold;
             _lootRng = new System.Random(_seed + _layer * 97);
 
@@ -1113,6 +1188,7 @@ namespace Kitbash
                 _inventory.PartsBag[i] = null;
                 _inventory.GemsBag[i] = -1;
             }
+            _inventory.ClearNewFlags();
             for (int i = 0; i < save.partsBag.Count; i++)
             {
                 int index = save.partsBagIndex[i];
@@ -1138,7 +1214,7 @@ namespace Kitbash
                 _combat.RestoreState(save.tech, save.healCharges, save.healEnergy);
                 _playerHealth.Configure(save.maxHp, true);
                 _playerHealth.SetCurrent(save.hp);
-                _player.transform.position = new Vector3(save.px, save.py, 0f);
+                if (_player != null) _player.Teleport(new Vector2(save.px, save.py));
                 _hud.SetGold(Gold);
                 return;
             }
@@ -1152,7 +1228,7 @@ namespace Kitbash
             _combat.RestoreState(save.tech, save.healCharges, save.healEnergy);
             _playerHealth.Configure(save.maxHp, true);
             _playerHealth.SetCurrent(save.hp);
-            _player.transform.position = new Vector3(save.px, save.py, 0f);
+            if (_player != null) _player.Teleport(new Vector2(save.px, save.py));
             _hud.SetGold(Gold);
         }
 
@@ -1171,8 +1247,11 @@ namespace Kitbash
                 seed = _seed,
                 layer = _layer,
                 gold = Gold,
-                merchantSeen = _merchantSeen,
-                chestSeen = _chestSeen,
+                merchantSeen = _merchantCount > 0,
+                chestSeen = _chestCount > 0,
+                merchantCount = _merchantCount,
+                chestCount = _chestCount,
+                forgeGenerated = _forgeGenerated,
                 tech = _combat.Tech,
                 healCharges = _combat.HealCharges,
                 healEnergy = _combat.HealEnergy,
@@ -1213,7 +1292,9 @@ namespace Kitbash
                 slot = (int)part.Slot,
                 stat = part.StatValue,
                 sockets = part.SocketCount,
-                gems = new int[4]
+                gems = new int[4],
+                isArtifact = part.IsArtifact,
+                artifactRightWeapon = (int)part.ArtifactRightWeapon
             };
             for (int i = 0; i < 4; i++) data.gems[i] = part.GemSlots[i];
             return data;
@@ -1227,7 +1308,9 @@ namespace Kitbash
                 Slot = (PartSlot)data.slot,
                 StatValue = data.stat,
                 SocketCount = data.sockets,
-                GemSlots = new int[4]
+                GemSlots = new int[4],
+                IsArtifact = data.isArtifact,
+                ArtifactRightWeapon = (WeaponType)data.artifactRightWeapon
             };
             for (int i = 0; i < 4; i++)
             {
@@ -1400,7 +1483,8 @@ namespace Kitbash
             // 反馈 #4：挂点必须落在整数像素上（32 PPU），否则整把武器在旋转时抖/出缝。
             // 第六轮反馈 #10：挂点往左移 6 像素 → 0.5625 - 6/32 = 0.375（12/32），y = 3/32
             // 第十轮反馈 #1：再往左 2 像素（12/32 → 10/32）、往下 3 像素（3/32 → 0/32）
-            go.transform.localPosition = new Vector3(10f / 32f, 0f, 0f);
+            // 本轮：局内手持武器整体再下移 3 像素 → (10/32, -3/32)。
+            go.transform.localPosition = new Vector3(10f / 32f, -3f / 32f, 0f);
 
             _weaponView = go.AddComponent<WeaponView>();
             _weaponView.Build();
@@ -1425,7 +1509,3 @@ namespace Kitbash
         }
     }
 }
-
-
-
-

@@ -159,6 +159,8 @@ namespace Kitbash.UI
 
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = img;
+            // 全游戏所有 uGUI 按钮（主菜单/暂停/设置/角色面板/背包右键/商店/胜利弹窗）共用鼠标点击音效。
+            button.onClick.AddListener(Sfx.PlayUiClick);
 
             var colors = button.colors;
             colors.normalColor = Color.white;

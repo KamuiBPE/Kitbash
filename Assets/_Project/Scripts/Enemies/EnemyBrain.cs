@@ -49,7 +49,7 @@ namespace Kitbash.Enemies
             if (Renderer != null) Renderer.enabled = false;
         }
 
-        public void Activate(Transform player, PlayerCombat combat)
+        public virtual void Activate(Transform player, PlayerCombat combat)
         {
             Player = player;
             PlayerCombat = combat;
@@ -61,6 +61,10 @@ namespace Kitbash.Enemies
         {
             if (!Activated || Health == null || Health.IsDead || Player == null) return;
             if (Time.timeScale == 0f) return;
+            // 被主角击退/挑起的0.2s弧线期间暂停小怪自身的追击/攻击AI，让净位移真实沿受击反方向飞出，
+            // 而不是一边被击退一边又走回玩家身边。Boss免疫该状态，因此完全不影响Boss的走位和攻击节奏。
+            var feedback = GetComponent<CombatTarget>();
+            if (feedback != null && feedback.IsKnockbackActive) return;
 
             Tick();
             ClampToRoom();
@@ -123,7 +127,8 @@ namespace Kitbash.Enemies
 
         protected void HitPlayer(int damage)
         {
-            if (PlayerCombat != null) PlayerCombat.TakeHit(damage);
+            // 攻击来源取怪物自身位置：玩家会被击往远离怪物的一侧。
+            if (PlayerCombat != null) PlayerCombat.TakeHit(damage, transform.position);
         }
     }
 
@@ -282,7 +287,7 @@ namespace Kitbash.Enemies
             if (_throwTimer <= 0f && distance <= 7f)
             {
                 _throwTimer = 2.8f;
-                BombWarning.Spawn(Player.position, 2f, BombRadius, AttackDamage, PlayerCombat);
+                BombWarning.Spawn(Player.position, 2f, BombRadius, AttackDamage, PlayerCombat, transform.position);
             }
         }
     }

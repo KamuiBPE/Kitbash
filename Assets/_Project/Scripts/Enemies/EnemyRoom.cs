@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Kitbash.Combat;
+using Kitbash.Map;
 
 namespace Kitbash.Enemies
 {
@@ -24,6 +25,11 @@ namespace Kitbash.Enemies
         private int _spawnIndex;
         private int _spawnCap = 4;
         private float _spawnTimer;
+        private CombatRoomSeal _seal;
+        /// <summary>当前房间是否已封门（战斗中）；清空后为 false，门与边框都已撤掉。</summary>
+        public bool IsCombatLocked { get; private set; }
+        public bool IsRoomCleared { get; private set; }
+        public CombatRoomSeal Seal => _seal;
 
         /// <summary>同时存在的小怪上限（4~6，进房时随机）。</summary>
         public int SpawnCap => _spawnCap;
@@ -32,7 +38,7 @@ namespace Kitbash.Enemies
         public int SpawnedCount => _spawnIndex;
 
         public void Setup(Rect rect, List<EnemyBrain> enemies, Transform player, PlayerCombat combat,
-            bool isBossRoom = false)
+            bool isBossRoom = false, RoomGraph graph = null, int roomId = -1)
         {
             Rect = rect;
             Enemies.Clear();
@@ -40,16 +46,30 @@ namespace Kitbash.Enemies
             _player = player;
             _combat = combat;
             IsBossRoom = isBossRoom;
+            if (graph != null && roomId >= 0)
+            {
+                _seal = gameObject.AddComponent<CombatRoomSeal>();
+                _seal.Build(graph, roomId);
+            }
         }
 
         private void Update()
         {
-            if (_player == null || Time.timeScale == 0f) return;
+            if (_player == null) return;
 
             if (!Activated)
             {
-                if (!Rect.Contains(_player.position)) return;
+                if (Time.timeScale == 0f || !Rect.Contains(_player.position)) return;
                 Activated = true;
+                IsRoomCleared = false;
+                // 正式踏入战斗房：先封住全部通道开口并显示浅蓝战斗边框，再出第一批怪/触发Boss入场。
+                if (_seal != null)
+                {
+                    _seal.Show();
+                    IsCombatLocked = true;
+                    Debug.Log(string.Format("[Room] lock id={0} boss={1} openings={2} border=8px",
+                        name, IsBossRoom, _seal.OpeningCount));
+                }
 
                 if (IsBossRoom)
                 {
@@ -67,6 +87,11 @@ namespace Kitbash.Enemies
                 return;
             }
 
+            // 清房判定放在 timeScale 检查之前：Boss 死亡会立刻打开胜利弹窗并把 timeScale 置 0，
+            // 但仍要在下一帧撤掉边框和空气墙（不能等玩家关闭弹窗才解锁）。
+            if (IsCombatLocked && RoomDefeated()) ReleaseCombatLock();
+
+            if (Time.timeScale == 0f) return;
             if (IsBossRoom) return;
 
             // 第六轮反馈 #4：只有活着的数量 <= 4 时，才补充刷新剩下的
@@ -74,6 +99,29 @@ namespace Kitbash.Enemies
             if (_spawnTimer > 0f) return;
             _spawnTimer = 0.35f;
             if (AliveCount() <= 4) Refill(false);
+        }
+
+        /// <summary>本房所有波次的怪物都已出场且全部死亡，才算清房（渐进补怪期间绝不提前解锁）。</summary>
+        private bool RoomDefeated()
+        {
+            if (_spawnIndex < Enemies.Count) return false;
+            for (int i = 0; i < _spawned.Count; i++)
+            {
+                var e = _spawned[i];
+                if (e == null) continue;
+                if (e.Health == null || !e.Health.IsDead) return false;
+            }
+            return true;
+        }
+
+        private void ReleaseCombatLock()
+        {
+            IsCombatLocked = false;
+            IsRoomCleared = true;
+            int openings = _seal != null ? _seal.OpeningCount : 0;
+            if (_seal != null) _seal.Hide();
+            Debug.Log(string.Format("[Room] cleared id={0} boss={1} releasedOpenings={2} borderHidden={3}",
+                name, IsBossRoom, openings, _seal == null || !_seal.IsShown));
         }
 
         private int AliveCount()
@@ -112,7 +160,17 @@ namespace Kitbash.Enemies
             enemy.Activate(_player, _combat);
             _spawned.Add(enemy);
 
-            if (!boss) CombatVisuals.Ring(pos, new Color(1f, 0.45f, 0.35f, 0.85f));
+            if (!boss)
+            {
+                CombatVisuals.Ring(pos, new Color(1f, 0.45f, 0.35f, 0.85f));
+                // 只在怪物真正出场（房间激活后的首批/清怪后的补充批次）时按种类叫一声；
+                // LoadLayer 时预创建的隐藏怪物不会经过这里，所以不会未见其人先闻其声。
+                int callKind = 0;
+                if (enemy is ShieldEnemy) callKind = 1;
+                else if (enemy is BomberEnemy) callKind = 2;
+                else if (enemy is ArcherEnemy) callKind = 3;
+                Sfx.PlayGoblinCall(callKind);
+            }
         }
 
         /// <summary>出生点：房间内随机，离玩家至少 4 单位、离已出场的小怪至少 1 单位。</summary>
@@ -156,9 +214,11 @@ namespace Kitbash.Enemies
         private float _radius = 1.6f;
         private int _damage = 5;
         private PlayerCombat _combat;
+        private Vector2 _source;
         private float _elapsed;
 
-        public static BombWarning Spawn(Vector2 position, float duration, float radius, int damage, PlayerCombat combat)
+        public static BombWarning Spawn(Vector2 position, float duration, float radius, int damage, PlayerCombat combat,
+            Vector2 source = default(Vector2))
         {
             var go = new GameObject("BombWarning");
             go.transform.position = position;
@@ -168,6 +228,7 @@ namespace Kitbash.Enemies
             warning._radius = radius;
             warning._damage = damage;
             warning._combat = combat;
+            warning._source = source;
 
             // 第六轮反馈 #16：圆形预警与爆炸半径完全一致（外圈 = radius），内部填充随时间长满
             CombatWarnings.Circle(position, radius, duration, new Color(1f, 0.25f, 0.2f, 1f));
@@ -182,7 +243,7 @@ namespace Kitbash.Enemies
             if (_combat != null &&
                 Vector2.Distance(transform.position, _combat.transform.position) <= _radius)
             {
-                _combat.TakeHit(_damage);
+                _combat.TakeHit(_damage, _source);
             }
 
             CombatVisuals.Ring(transform.position, new Color(1f, 0.5f, 0.2f, 1f));
@@ -226,7 +287,8 @@ namespace Kitbash.Enemies
             if (_combat != null &&
                 Vector2.Distance(transform.position, _combat.transform.position) <= 0.4f)
             {
-                _combat.TakeHit(_damage);
+                // 箭矢命中：沿飞行方向把玩家击退，来源取箭矢身后紧邻的位置。
+                _combat.TakeHit(_damage, (Vector2)transform.position - _direction);
                 Destroy(gameObject);
                 return;
             }
@@ -235,13 +297,128 @@ namespace Kitbash.Enemies
     }
 
     /// <summary>第三层 Boss：500 血，追踪 + 范围砸地 + 环形弹幕。</summary>
-    public class BossBrain : EnemyBrain
+    public class BossBrain : EnemyBrain, IInvulnerableTarget
     {
+        /// <summary>Boss 正式入场到落地并开始战斗的总时长（吼叫/震屏/降落同步）。</summary>
+        public const float EntranceDuration = 5f;
+        /// <summary>出场起点比场地中央高出的世界单位（缓慢降落，不用太慢）。</summary>
+        public const float EntranceDropHeight = 5.5f;
+        /// <summary>满幅震屏幅度：4 个游戏像素（1080p 下 12 屏幕像素），末尾渐弱到0。</summary>
+        public const float EntranceShakeAmplitudePixels = 4f;
+        /// <summary>受击时低吼的概率。</summary>
+        public const float HitGrowlChance = 0.10f;
+        private const float EntranceSustainFraction = 0.68f;
+
         private float _slamTimer = 3.5f;
         private float _volleyTimer = 6f;
+        private bool _entering;
+        private float _entranceElapsed;
+        private Vector2 _landingCenter;
+        private Vector2 _entranceStart;
+
+        public bool IsEntering => _entering;
+        public float EntranceElapsed => _entranceElapsed;
+        public float EntranceProgress => _entering ? Mathf.Clamp01(_entranceElapsed / EntranceDuration) : 1f;
+        public Vector2 LandingCenter => _landingCenter;
+        /// <summary>Boss 入场降落期间免疫玩家攻击，落地后才开始正式战斗。</summary>
+        public bool BlocksIncomingHit => _entering;
+
+        protected override void Awake()
+        {
+            base.Awake();
+            Health.OnDamaged += OnBossDamaged;
+        }
+
+        private void OnDestroy()
+        {
+            if (Health != null) Health.OnDamaged -= OnBossDamaged;
+        }
+
+        /// <summary>纯规则函数：传入 [0,1) 随机数判断是否触发受击低吼。</summary>
+        public static bool ShouldGrowlOnHit(float random01)
+        {
+            return random01 >= 0f && random01 < HitGrowlChance;
+        }
+
+        private void OnBossDamaged(int amount)
+        {
+            if (_entering || Health == null || Health.IsDead) return;   // 入场免伤；致死那一下只播死亡低吼
+            if (Random.value < HitGrowlChance)
+            {
+                Sfx.PlayBossHitGrowl();
+                Debug.Log("[Boss] hit growl triggered");
+            }
+        }
+
+        protected override void OnDied()
+        {
+            base.OnDied();
+            if (_entering)
+            {
+                _entering = false;
+                Sfx.FinishBossEntranceRoar();
+                FollowCamera.FinishScreenShake();
+            }
+            Sfx.PlayBossDeathGrowl();   // 死亡时只低吼一次
+            Debug.Log("[Boss] death growl once");
+        }
+
+        public override void Activate(Transform player, PlayerCombat combat)
+        {
+            base.Activate(player, combat);
+            BeginEntrance();
+        }
+
+        private void BeginEntrance()
+        {
+            _entering = true;
+            _entranceElapsed = 0f;
+            _landingCenter = Room != null ? Room.Rect.center : (Vector2)transform.position;
+            _entranceStart = _landingCenter + Vector2.up * EntranceDropHeight;
+            transform.position = _entranceStart;
+            _slamTimer = 3.5f;
+            _volleyTimer = 6f;
+            Sfx.PlayBossEntranceRoar(EntranceDuration);
+            FollowCamera.BeginScreenShake(EntranceDuration, EntranceShakeAmplitudePixels, EntranceSustainFraction);
+            Debug.Log(string.Format("[Boss] entrance start duration={0:F1}s start={1} landing={2} shakePx={3}",
+                EntranceDuration, _entranceStart, _landingCenter, EntranceShakeAmplitudePixels));
+        }
+
+        protected override void Update()
+        {
+            if (!Activated || Health == null || Health.IsDead || Player == null) return;
+            if (Time.timeScale == 0f) return;
+            if (_entering)
+            {
+                TickEntrance();
+                return;   // 降落过程不受房间边界/地面夹取；也不执行攻击 AI、不移动追击
+            }
+            base.Update();
+        }
+
+        private void TickEntrance()
+        {
+            _entranceElapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(_entranceElapsed / EntranceDuration);
+            float eased = Mathf.SmoothStep(0f, 1f, t);
+            transform.position = Vector2.Lerp(_entranceStart, _landingCenter, eased);
+            if (_entranceElapsed < EntranceDuration) return;
+
+            _entranceElapsed = EntranceDuration;
+            transform.position = _landingCenter;
+            _entering = false;
+            _slamTimer = 3.5f;
+            _volleyTimer = 6f;
+            // 这一刻包络已渐弱到0，再明确收声/收震，保证同帧落地并开始战斗。
+            Sfx.FinishBossEntranceRoar();
+            FollowCamera.FinishScreenShake();
+            Debug.Log(string.Format("[Boss] landed t={0:F3}s pos={1} combatStart=True",
+                _entranceElapsed, (Vector2)transform.position));
+        }
 
         protected override void Tick()
         {
+            if (_entering) return;
             float distance = Vector2.Distance(transform.position, Player.position);
             if (distance > 2.2f) MoveToward(Player.position, MoveSpeed);
 

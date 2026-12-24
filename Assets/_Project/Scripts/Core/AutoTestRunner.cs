@@ -13,7 +13,7 @@ using Kitbash.Enemies;
 namespace Kitbash
 {
     /// <summary>自动化冒烟测试：结束后自动退出。</summary>
-    public class AutoTestRunner : MonoBehaviour
+    public partial class AutoTestRunner : MonoBehaviour
     {
         private PlayerController _player;
         private GameBootstrap _boot;
@@ -48,6 +48,9 @@ namespace Kitbash
             // 第十轮反馈：挂点位置 / Shift 冲刺无敌帧 / HUD 黑色描边 的运行时验收（在无怪物的初始房做）
             yield return RunRound10LobbyChecks();
 
+            // 本轮 UI：提示框左右定位/多行换行、新获得金色高亮、右键整理背包。
+            yield return RunRound2InventoryChecks();
+
             // 2) 武器架换成长枪
             _boot.SelectWeapon(WeaponType.Spear);
             yield return new WaitForSeconds(0.35f);
@@ -60,11 +63,22 @@ namespace Kitbash
             Shot("03_lobby_axe");
             yield return null;
 
+            // 新增太刀：大厅手持 16×16 四段贴图实机截图，随后恢复原流程的巨斧状态。
+            _boot.SelectWeapon(WeaponType.Katana);
+            yield return new WaitForSeconds(0.35f);
+            Shot("03b_lobby_katana");
+            yield return null;
+            _boot.SelectWeapon(WeaponType.Axe);
+            yield return new WaitForSeconds(0.2f);
+
             // 4) 进入地牢
             _boot.EnterDungeon();
             yield return new WaitForSeconds(1.2f);
             Shot("04_dungeon_weapon");
             yield return null;
+
+            // 新增太刀专项验收：贴图、普攻倍率、格挡/招架、完美格挡、一闪优先级、Q乘算增伤、E四段。
+            yield return RunKatanaChecks();
 
             // 5) 移动与翻滚表现
             _player.SetTestInput(Vector2.right);
@@ -88,6 +102,7 @@ namespace Kitbash
                 yield return null;
                 Debug.Log(string.Format("[AutoTest] enemy room activated={0} count={1}",
                     enemyRoom.Activated, enemyRoom.Enemies.Count));
+                yield return RunRound2RoomChecks(enemyRoom);
             }
 
             // 6) 战斗：传送到木桩旁，普攻三连 + 技能二（圣剑）
@@ -156,6 +171,20 @@ namespace Kitbash
             if (targets.Count >= 3 && _boot.Combat != null)
             {
                 yield return RunRound9Checks(targets[1], targets[2]);
+            }
+            if (targets.Count >= 1 && _boot.Combat != null)
+            {
+                yield return RunRound2SkillChecks(targets[0]);
+            }
+            // 第三轮：普攻/重击独立后摇与互相取消、太刀无后摇抖刀、蓄力条新位置。
+            if (targets.Count >= 1 && _boot.Combat != null)
+            {
+                yield return RunRound3Checks(targets[0]);
+            }
+            // 第四轮：太刀E飞行剑气、受击滤镜与击退、Q主题光环和底部液态增益HUD。
+            if (targets.Count >= 1 && _boot.Combat != null)
+            {
+                yield return RunRound4Checks(targets[0]);
             }
 
             // 7) 击杀木桩 → 掉落（金币/部件/宝石）
@@ -303,8 +332,8 @@ namespace Kitbash
                 yield return null;
             }
 
-            // 11) 第三层 Boss 房：验证小地图提前显示 Boss 符号（3.3）
-            _boot.DebugLoadLayer(3);
+            // 11) 第六轮起 Boss 移到第四层：第三层已有通往第四层的出口，第四层无出口并迎接 Boss。
+            _boot.DebugLoadLayer(4);
             yield return new WaitForSeconds(1.2f);
             var layer3 = _boot.Graph;
             if (layer3 != null && layer3.BossId >= 0)
@@ -318,30 +347,12 @@ namespace Kitbash
                 Shot("21_boss_near");
                 yield return null;
 
-                // 22) 进入 Boss 房开战
-                _player.transform.position = bossRoom.Center + new Vector2(0f, -2f);
-                yield return new WaitForSeconds(0.7f);
-                // 第十轮反馈 #2：旧版 LevelBuilder 的红色菱形 BossPlaceholder 已删除，只保留现用的开源贴图 Boss
-                bool noLegacyBoss = GameObject.Find("BossPlaceholder") == null;
-                bool hasCurrentBoss = GameObject.Find("Boss") != null;
-                Debug.Log(string.Format("[AutoTest] round10 boss legacyPlaceholderGone={0} currentBossPresent={1}", noLegacyBoss, hasCurrentBoss));
-                Shot("22_boss_fight");
-                yield return null;
-
-                // 23) 击败 Boss → 胜利弹窗
-                if (_boot.BossHealth != null) _boot.BossHealth.Take(99999);
-                yield return new WaitForSecondsRealtime(0.4f);
-                Shot("23_victory");
-                yield return null;
-                if (_boot.VictoryDialog != null) _boot.VictoryDialog.ContinueGame();
-                yield return new WaitForSecondsRealtime(0.3f);
+                // 22/23) 进入 Boss 房：五秒裂地入场与渐弱相位 → 落地开战 → 击杀/死亡低吼/胜利弹窗/解除封锁。
+                yield return RunRound2BossChecks(bossRoom);
             }
 
-            // 24) 第五轮反馈 #4：死亡后金币归零、层数回初始房
-            _boot.AddGold(123);
-            _boot.DebugKillPlayer();
-            yield return new WaitForSecondsRealtime(2.2f);
-            Shot("24_death_lobby");
+            // 24) 第五轮反馈 #4 + 第五轮回归：移动中真实致死→死亡停顿→回初始房复活，整张大厅地图与物理位置必须恢复。
+            yield return RunRound5DeathReviveChecks();
             Debug.Log(string.Format("[AutoTest] death gold={0} layerLabel='{1}' goldLabel='{2}'",
                 _boot.Gold,
                 _boot.Hud != null ? _boot.Hud.LayerLabelText : "?",
@@ -388,11 +399,14 @@ namespace Kitbash
             }
 
             // 30b) 第六轮 #8/#16：小怪预警（扇形 / 圆形 / 瞄准线）
+            // 第六轮新增系统验收：先跑神器/音量/出售/战斗数值，再恢复测试现场播放原有警告截图。
+            yield return RunRound6Checks();
             _boot.DebugSpawnWarningsNearPlayer();
             yield return new WaitForSeconds(0.9f);
             Shot("31_warnings");
             yield return null;
 
+            RunRound2AudioAudit();
             Debug.Log("[AutoTest] done, screenshots saved");
             yield return new WaitForSeconds(0.4f);
             Application.Quit();
@@ -412,9 +426,9 @@ namespace Kitbash
 
             Transform weaponTf = _player.transform.Find("Weapon");
             Vector3 local = weaponTf != null ? weaponTf.localPosition : new Vector3(-99f, -99f, 0f);
-            bool anchorOk = Mathf.Abs(local.x - 10f / 32f) < 1e-4f && Mathf.Abs(local.y) < 1e-4f;
+            bool anchorOk = Mathf.Abs(local.x - 10f / 32f) < 1e-4f && Mathf.Abs(local.y + 3f / 32f) < 1e-4f;
             int outlineCount = Object.FindObjectsOfType<UITextOutline>().Length;
-            Debug.Log(string.Format("[AutoTest] round10 weaponAnchor local=({0:F4},{1:F4}) expected=(0.3125,0.0000) ok={2} hudTextOutlines={3}",
+            Debug.Log(string.Format("[AutoTest] round10 weaponAnchor local=({0:F4},{1:F4}) expected=(0.3125,-0.0938) ok={2} hudTextOutlines={3}",
                 local.x, local.y, anchorOk, outlineCount));
 
             float hp0 = combat.Health.Current;
@@ -571,7 +585,7 @@ namespace Kitbash
             combat.TestSkillQ();
             int aspdAfter = combat.AspdPercent;
             Debug.Log(string.Format("[AutoTest] round9 skillQ rear=Spear aspd {0}->{1} tech {2}->{3} ok={4}",
-                aspdBefore, aspdAfter, techBeforeQ, combat.Tech, aspdAfter == aspdBefore + 40));
+                aspdBefore, aspdAfter, techBeforeQ, combat.Tech, aspdAfter == aspdBefore + PlayerCombat.SpearQAttackSpeedBonus));
 
             // 第十轮反馈 #4：攻速 100% → 140% 后，前摇/挥扫固定，只有后摇变短；蓄力门槛与蓄满跨度同步缩短
             float fastRecovery = combat.EffectiveNormalRecovery;

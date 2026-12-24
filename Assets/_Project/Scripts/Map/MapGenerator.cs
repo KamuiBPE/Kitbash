@@ -18,11 +18,16 @@ namespace Kitbash.Map
         /// <summary>生成本层地图；merchantSeen/chestSeen 用于保证三层内两种特殊房至少各出现一次。</summary>
         public static RoomGraph Generate(int layer, int seed, bool merchantSeen, bool chestSeen)
         {
+            return Generate(layer, seed, merchantSeen ? 1 : 0, chestSeen ? 1 : 0, false);
+        }
+
+        public static RoomGraph Generate(int layer, int seed, int merchantCount, int chestCount, bool forgeGenerated)
+        {
             // 正常约束
             for (int attempt = 0; attempt < 600; attempt++)
             {
                 var rng = new System.Random(seed + attempt * 7919 + layer * 104729);
-                var graph = TryBuild(layer, seed, rng, merchantSeen, chestSeen, false);
+                var graph = TryBuild(layer, seed, rng, merchantCount, chestCount, forgeGenerated, false);
                 if (graph != null) return graph;
             }
 
@@ -30,7 +35,7 @@ namespace Kitbash.Map
             for (int attempt = 0; attempt < 600; attempt++)
             {
                 var rng = new System.Random(seed + attempt * 7919 + layer * 104729 + 31);
-                var graph = TryBuild(layer, seed, rng, merchantSeen, chestSeen, true);
+                var graph = TryBuild(layer, seed, rng, merchantCount, chestCount, forgeGenerated, true);
                 if (graph != null) return graph;
             }
 
@@ -39,7 +44,7 @@ namespace Kitbash.Map
         }
 
         private static RoomGraph TryBuild(int layer, int seed, System.Random rng,
-            bool merchantSeen, bool chestSeen, bool relaxBoss)
+            int merchantCount, int chestCount, bool forgeGenerated, bool relaxBoss)
         {
             int roomCount = rng.Next(6, 9); // 6~8
 
@@ -100,7 +105,7 @@ namespace Kitbash.Map
 
             // 反馈 #2：第三层是最后一层且有 Boss，不设出口房 —— 打完 Boss 直接进结算。
             int exitId = -1;
-            if (layer != 3)
+            if (layer != 4)
             {
                 int best = -1;
                 foreach (int leaf in leaves)
@@ -151,7 +156,7 @@ namespace Kitbash.Map
 
             // 6) Boss：第三层、不与出生点十字相邻、不在必经之路上
             int bossId = -1;
-            if (layer == 3)
+            if (layer == 4)
             {
                 var candidates = new List<int>();
                 for (int i = 0; i < cells.Count; i++)
@@ -203,9 +208,18 @@ namespace Kitbash.Map
             }
             Shuffle(free, rng);
 
-            // 商人房：一层不出现；三层若前两层没见过则强制出现
-            bool wantMerchant = layer > 1 && (rng.NextDouble() < 0.2 || (layer == 3 && !merchantSeen));
-            bool wantChest = rng.NextDouble() < 0.2 || (layer == 3 && !chestSeen);
+            // 第六轮：商人/宝箱只在2~4层，全局各至少1次、至多2次；第四层兜底补齐至少一次。
+            bool wantMerchant = WantSpecial(merchantCount, layer, rng);
+            bool wantChest = WantSpecial(chestCount, layer, rng);
+            // 锻造房只在3/4层；第三层若未生成，第四层强制生成，全局恰好一间。
+            bool wantForge = layer >= 3 && layer <= 4 && !forgeGenerated
+                && (layer == 4 || rng.NextDouble() < 0.5);
+
+            if (wantForge && free.Count > 0)
+            {
+                graph.Rooms[free[free.Count - 1]].Type = RoomType.Forge;
+                free.RemoveAt(free.Count - 1);
+            }
 
             if (wantMerchant && free.Count > 0)
             {
@@ -243,15 +257,23 @@ namespace Kitbash.Map
             // 10) 总约束校验
             if (!Validate(graph)) return null;
 
-            // 三层内特殊房至少各一次：第三层结束时检查
-            if (layer == 3)
+            // 2~4层内特殊房规则：全局各1~2间；锻造房全局恰好一间。
+            if (layer == 4)
             {
-                bool hasMerchant = merchantSeen || graph.Rooms.Exists(r => r.Type == RoomType.Merchant);
-                bool hasChest = chestSeen || graph.Rooms.Exists(r => r.Type == RoomType.Chest);
-                if (!hasMerchant || !hasChest) return null;
+                int mc = merchantCount + (graph.Rooms.Exists(r => r.Type == RoomType.Merchant) ? 1 : 0);
+                int cc = chestCount + (graph.Rooms.Exists(r => r.Type == RoomType.Chest) ? 1 : 0);
+                int fc = (forgeGenerated ? 1 : 0) + (graph.Rooms.Exists(r => r.Type == RoomType.Forge) ? 1 : 0);
+                if (mc < 1 || mc > 2 || cc < 1 || cc > 2 || fc != 1) return null;
             }
 
             return graph;
+        }
+
+        private static bool WantSpecial(int count, int layer, System.Random rng)
+        {
+            if (layer < 2 || layer > 4 || count >= 2) return false;
+            if (layer == 4 && count == 0) return true;
+            return rng.NextDouble() < (count == 0 ? 0.42 : 0.25);
         }
 
         /// <summary>两间相邻房间之间的通道地板矩形（按两房间的相对位置取朝向彼此的两条边）。</summary>
@@ -319,18 +341,20 @@ namespace Kitbash.Map
             }
 
             // 一层不能有商人房
-            if (graph.Layer == 1 && graph.Rooms.Exists(r => r.Type == RoomType.Merchant)) return false;
+            if (graph.Layer == 1 && graph.Rooms.Exists(r => r.Type == RoomType.Merchant || r.Type == RoomType.Chest || r.Type == RoomType.Forge)) return false;
+            if ((graph.Layer == 2 || graph.Layer == 3) && graph.Rooms.Exists(r => r.Type == RoomType.Forge)) return false;
 
             // Boss 房约束
-            if (graph.Layer == 3)
+            if (graph.Layer == 4)
             {
                 if (graph.BossId < 0) return false;
                 var boss = graph.Get(graph.BossId);
                 int distToSpawn = Mathf.Abs(boss.Cell.x - spawn.Cell.x) + Mathf.Abs(boss.Cell.y - spawn.Cell.y);
                 if (distToSpawn == 1) return false;
-                // 第三层没有出口房，不存在「必经之路」这个概念
+                // 第四层没有出口房，不存在「必经之路」这个概念
                 if (graph.ExitId >= 0 && OnCriticalPath(graph, graph.BossId)) return false;
             }
+            else if (graph.BossId >= 0) return false;
 
             return true;
         }

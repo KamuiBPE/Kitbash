@@ -3,12 +3,13 @@
 // 技巧：部件实例只放“随机结果”（词条值/槽数/镶嵌），定义与表现分离，方便存档与后续锻造系统扩展。
 namespace Kitbash.Weapons
 {
-    /// <summary>三套武器（对应策划案 5.9）。</summary>
+    /// <summary>武器类型。前三个编号沿用原策划案的存档值，新增类型只能追加在末尾。</summary>
     public enum WeaponType
     {
         KnightSword = 0,
         Spear = 1,
-        Axe = 2
+        Axe = 2,
+        Katana = 3
     }
 
     /// <summary>首/中/后/末四个部位。</summary>
@@ -71,6 +72,12 @@ namespace Kitbash.Weapons
         public int[] GemSlots = new[] { -1, -1, -1, -1 };
         /// <summary>初始武器：无词条、无宝石槽。</summary>
         public bool IsInitial;
+        /// <summary>第四轮神器：左上基底为 Weapon/Slot/贴图，右侧武器提供追加技能组；数值已取左右最大、槽数已求和。</summary>
+        public bool IsArtifact;
+        public WeaponType ArtifactRightWeapon;
+
+        /// <summary>神器图标/动作模组永远继承左边基底 Weapon，右边只追加技能；普通部件返回自身。</summary>
+        public WeaponType SecondarySkillWeapon => IsArtifact ? ArtifactRightWeapon : Weapon;
 
         public bool HasGem(int socketIndex)
         {

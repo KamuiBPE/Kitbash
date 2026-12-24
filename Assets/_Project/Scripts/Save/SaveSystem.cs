@@ -17,6 +17,8 @@ namespace Kitbash.Save
         public int stat;
         public int sockets;
         public int[] gems = new[] { -1, -1, -1, -1 };
+        public bool isArtifact;
+        public int artifactRightWeapon;
     }
 
     [Serializable]
@@ -28,6 +30,9 @@ namespace Kitbash.Save
         public int gold;
         public bool merchantSeen;
         public bool chestSeen;
+        public int merchantCount;
+        public int chestCount;
+        public bool forgeGenerated;
         public PartSave[] weapon = new PartSave[4];
         public List<PartSave> partsBag = new List<PartSave>();
         public int[] partsBagIndex = new int[0];

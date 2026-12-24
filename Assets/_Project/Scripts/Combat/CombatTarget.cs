@@ -6,6 +6,12 @@ using UnityEngine;
 
 namespace Kitbash.Combat
 {
+    /// <summary>可暂时免疫玩家攻击的目标（Boss 入场降落使用）。</summary>
+    public interface IInvulnerableTarget
+    {
+        bool BlocksIncomingHit { get; }
+    }
+
     /// <summary>可受击目标（敌人/木桩）。</summary>
     public class CombatTarget : MonoBehaviour
     {
@@ -14,12 +20,23 @@ namespace Kitbash.Combat
         public Health Health;
         public SpriteRenderer Renderer;
 
-        private float _flashTimer;
+        private bool _flashActive;
+        private float _flashElapsed;
         private Color _baseColor = Color.white;
 
-        // 击退（反馈 #9）：敌人没有 Rigidbody2D，靠一个短时间的速度衰减来位移
-        private Vector2 _knockVelocity;
-        private float _knockTime;
+        // 击退+击飞（第四轮）：敌人没有 Rigidbody2D，用沿受击方向的线性位移叠加向上的抛物线离地。
+        private bool _knockActive;
+        private float _knockElapsed;
+        private float _knockDuration;
+        private Vector2 _knockDir;
+        private float _knockDistance;
+        private float _knockHeight;
+        private Vector2 _knockOffset;
+
+        public bool IsFlashing => _flashActive;
+        public float FlashElapsed => _flashElapsed;
+        public bool IsKnockbackActive => _knockActive;
+        public Vector2 CurrentKnockbackOffset => _knockOffset;
 
         private void Awake()
         {
@@ -31,44 +48,70 @@ namespace Kitbash.Combat
         private void OnEnable() => All.Add(this);
         private void OnDisable() => All.Remove(this);
 
-        /// <summary>受击：扣血 + 短暂闪白（flashColor 允许 &gt;1，靠 SpriteRenderer 的颜色乘法提亮成白色）。</summary>
+        /// <summary>受击：扣血 + 红0.2s→白0.1s→红0.2s 滤镜；颜色乘法即现有的受击滤镜。</summary>
         public void Hurt(int damage, Color flashColor)
         {
             if (Health == null || Health.IsDead) return;
             Health.Take(damage);
             if (Renderer != null)
             {
-                Renderer.color = flashColor;
-                _flashTimer = FlashDuration;
+                _flashActive = true;
+                _flashElapsed = 0f;
+                Renderer.color = HitFeedbackRules.FilterAt(0f);
             }
         }
 
-        /// <summary>闪白持续时长。第十轮反馈 #7：原 0.1s → 延长 0.2s = 0.3s。</summary>
-        public const float FlashDuration = 0.3f;
+        /// <summary>整套红白红滤镜时长0.5s。</summary>
+        public const float FlashDuration = HitFeedbackRules.TotalDuration;
 
-        /// <summary>施加击退：direction 为从攻击者指向自己的方向。</summary>
-        public void ApplyKnockback(Vector2 direction, float distance, float duration = 0.12f)
+        /// <summary>
+        /// 施加与受击方向相反的击退 + 抛物线击飞。direction 为从攻击者指向自己的方向；
+        /// 小怪/测试木桩生效，Boss 拥有 IInvulnerableTarget 标记，完全免疫位移、只在原地闪红白。
+        /// </summary>
+        public void ApplyKnockback(Vector2 direction, float distance = HitFeedbackRules.KnockbackDistanceWorld,
+            float duration = HitFeedbackRules.KnockbackDuration, float height = HitFeedbackRules.KnockbackPeakWorld)
         {
             if (direction.sqrMagnitude < 0.0001f) return;
-            _knockVelocity = direction.normalized * (distance / Mathf.Max(0.02f, duration));
-            _knockTime = Mathf.Max(_knockTime, duration);
+            if (GetComponent<IInvulnerableTarget>() != null) return;   // Boss：巨物不受主角击退/挑飞
+            // 若上一段弧线还没落地就再次受击，先归还它尚未落下的位移，避免把腾空高度永久累计。
+            if (_knockActive) transform.position -= (Vector3)_knockOffset;
+            _knockDir = direction.normalized;
+            _knockDistance = distance;
+            _knockHeight = height;
+            _knockDuration = Mathf.Max(0.02f, duration);
+            _knockElapsed = 0f;
+            _knockOffset = Vector2.zero;
+            _knockActive = true;
         }
 
         private void Update()
         {
-            // 闪白恢复
-            if (_flashTimer > 0f)
+            // 红→白→红滤镜：按受击开始的累计时间判定阶段，结束时恢复原色。
+            if (_flashActive)
             {
-                _flashTimer -= Time.deltaTime;
-                if (_flashTimer <= 0f && Renderer != null) Renderer.color = _baseColor;
+                _flashElapsed += Time.deltaTime;
+                if (_flashElapsed >= HitFeedbackRules.TotalDuration)
+                {
+                    _flashActive = false;
+                    if (Renderer != null) Renderer.color = _baseColor;
+                }
+                else if (Renderer != null) Renderer.color = HitFeedbackRules.FilterAt(_flashElapsed);
             }
 
-            // 击退位移
-            if (_knockTime > 0f)
+            // 击退位移：横向（受击方向）线性10px + 纵向离地抛物线峰值5px，总时长0.2s，末帧精确落回。
+            if (_knockActive)
             {
-                float dt = Mathf.Min(Time.deltaTime, _knockTime);
-                _knockTime -= Time.deltaTime;
-                transform.position += (Vector3)(_knockVelocity * dt);
+                _knockElapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(_knockElapsed / _knockDuration);
+                Vector2 next = _knockDir * (_knockDistance * t)
+                    + Vector2.up * (_knockHeight * HitFeedbackRules.Arc(t));
+                transform.position += (Vector3)(next - _knockOffset);
+                _knockOffset = next;
+                if (t >= 1f || _knockElapsed >= _knockDuration)
+                {
+                    _knockActive = false;
+                    _knockOffset = Vector2.zero;
+                }
             }
         }
     }

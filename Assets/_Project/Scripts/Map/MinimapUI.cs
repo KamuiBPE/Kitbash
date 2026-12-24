@@ -287,6 +287,7 @@ namespace Kitbash.UI
                 case RoomType.Merchant: return "M";
                 case RoomType.Chest: return "C";
                 case RoomType.Boss: return "B";
+                case RoomType.Forge: return "F";
                 default: return string.Empty;
             }
         }

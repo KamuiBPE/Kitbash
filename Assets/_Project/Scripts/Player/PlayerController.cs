@@ -6,6 +6,7 @@
 //   #19 奔跑改为四向 8 帧动画，斜向移动优先按左右方向。
 // 技巧：速度用 MoveTowards 逼近目标速度，起步与急停都有缓冲；冲刺期间锁定方向与速度。
 using UnityEngine;
+using Kitbash.Combat;
 
 namespace Kitbash
 {
@@ -24,6 +25,7 @@ namespace Kitbash
         [Header("冲刺（4.1）")]
         /// <summary>第十轮反馈 #5：Shift 冲刺无敌帧固定为 0.5s（此前实际没有接入受击判定）。</summary>
         public const float DodgeInvincibleDuration = 0.5f;
+        public const float FootstepInterval = 0.22f;
         [Tooltip("冲刺位移持续时间。第七轮 #6：0.4 → 0.28（滑行时间 -30%）")]
         public float dodgeDuration = 0.28f;
         [Tooltip("Shift 冲刺赋予的无敌帧时长（秒）。第十轮反馈 #5：原实现没有把冲刺接入受击判定（实际无无敌），现设为 0.5s，可持续到冲刺动作结束后 0.22s")]
@@ -56,7 +58,23 @@ namespace Kitbash
         private float _animTime;
         private float _idleTime;
         private float _dashPoseUntil;
+        private float _footstepCooldown;
         private int _facing = DirDown;
+
+        // 受击弧线击飞：沿受击反方向线性位移，同时叠加向上的抛物线，末帧落地。仅覆盖0.2s的短位移。
+        private bool _hitKnockActive;
+        private float _hitKnockElapsed;
+        private float _hitKnockDuration;
+        private Vector2 _hitKnockDir;
+        private float _hitKnockDistance;
+        private float _hitKnockHeight;
+        private Vector2 _hitKnockOffset;
+        private bool _restoreInterpolationAfterTeleport;
+        private RigidbodyInterpolation2D _interpolationBeforeTeleport;
+        public bool IsHitKnocked => _hitKnockActive;
+        public Vector2 HitKnockOffset => _hitKnockOffset;
+        public float HitKnockElapsed => _hitKnockElapsed;
+        public Vector2 PhysicsPosition => _rb != null ? _rb.position : (Vector2)transform.position;
 
         // 自动化测试注入
         private bool _useTestInput;
@@ -106,6 +124,32 @@ namespace Kitbash
 
         private void FixedUpdate()
         {
+            if (_restoreInterpolationAfterTeleport)
+            {
+                _restoreInterpolationAfterTeleport = false;
+                _rb.interpolation = _interpolationBeforeTeleport;
+            }
+            if (_hitKnockActive)
+            {
+                float dt = Mathf.Min(Time.fixedDeltaTime, _hitKnockDuration - _hitKnockElapsed);
+                _hitKnockElapsed += dt;
+                float t = Mathf.Clamp01(_hitKnockElapsed / _hitKnockDuration);
+                Vector2 next = _hitKnockDir * (_hitKnockDistance * t)
+                    + Vector2.up * (_hitKnockHeight * HitFeedbackRules.Arc(t));
+                Vector2 position = _rb.position + (next - _hitKnockOffset);
+                _rb.position = position;
+                transform.position = position;
+                _hitKnockOffset = next;
+                _velocity = Vector2.zero;
+                _rb.linearVelocity = Vector2.zero;
+                if (t >= 1f)
+                {
+                    _hitKnockActive = false;
+                    _hitKnockOffset = Vector2.zero;
+                    transform.position = _rb.position;
+                }
+                return;
+            }
             if (_dodging)
             {
                 _velocity = _dodgeDir * dodgeSpeed;
@@ -171,13 +215,14 @@ namespace Kitbash
 
         private void TryDodge()
         {
-            if (_dodging || _charges <= 0) return;
+            if (_dodging || _hitKnockActive || _charges <= 0) return;
 
             Vector2 dir = _input.sqrMagnitude > 0.01f ? _input : DirectionOf(_facing);
             _dodgeDir = dir.normalized;
             _dodging = true;
             _dodgeTimer = dodgeDuration;
             _dodgeInvulnUntil = Time.time + dodgeInvincibleDuration;
+            Sfx.PlayDodge();   // 迎风快速掠过的闪避气流声；仅实际开始的 Shift 冲刺播放
             _charges--;
             _facing = DirectionIndex(_dodgeDir);
             if (_sr != null)
@@ -190,6 +235,13 @@ namespace Kitbash
         private void UpdateAnimation()
         {
             if (_sr == null) return;
+            if (_hitKnockActive)
+            {
+                // 被击飞时角色短暂离地失控：保持受击方向的站立贴图，位置由上面的抛物线移动表现。
+                _sr.sprite = _idleFrames[_facing][0];
+                _sr.flipX = false;
+                return;
+            }
             if (_dodging) return;   // 冲刺期间不改贴图
             // 第七轮 #2：长枪 E 的冲刺式突刺也用冲刺贴图（不改无敌、不消耗冲刺次数）
             if (Time.time < _dashPoseUntil)
@@ -207,6 +259,13 @@ namespace Kitbash
                 int frame = Mathf.Abs(Mathf.FloorToInt(_animTime)) % 8;
                 _sr.sprite = _runFrames[_facing][frame];
                 _idleTime = 0f;
+                // 跑动时按步频播放脚步声：五段 CC0 木质脚步素材随机轮换，略随机音高避免机械重复。
+                _footstepCooldown -= Time.deltaTime;
+                if (_footstepCooldown <= 0f)
+                {
+                    Sfx.PlayFootstep();
+                    _footstepCooldown = FootstepInterval;   // 第六轮：更急促，5u/s跑动约4.5步/秒，契合角色移速。
+                }
             }
             else
             {
@@ -215,6 +274,7 @@ namespace Kitbash
                 _idleTime += Time.deltaTime * 7f;
                 int frame = Mathf.Abs(Mathf.FloorToInt(_idleTime)) % 8;
                 _sr.sprite = _idleFrames[_facing][frame];
+                if (_footstepCooldown > 0.08f) _footstepCooldown = 0.08f;
             }
             _sr.flipX = false;
         }
@@ -249,6 +309,76 @@ namespace Kitbash
         public void TestDodge()
         {
             TryDodge();
+        }
+
+        /// <summary>受击时由 PlayerCombat 调用：沿方向 direction（攻击者→玩家）击退并向上击飞。</summary>
+        public void BeginHitKnockback(Vector2 direction, float distance, float duration, float height)
+        {
+            if (direction.sqrMagnitude < 0.0001f) return;
+            _hitKnockActive = true;
+            _hitKnockElapsed = 0f;
+            _hitKnockDuration = Mathf.Max(0.02f, duration);
+            _hitKnockDir = direction.normalized;
+            _hitKnockDistance = distance;
+            _hitKnockHeight = height;
+            _hitKnockOffset = Vector2.zero;
+            _velocity = Vector2.zero;
+            if (_rb != null) _rb.linearVelocity = Vector2.zero;
+            if (_dodging) _dodging = false;
+        }
+
+        /// <summary>死亡停顿期间冻结刚体速度并取消失控动作；不改变位置，等待复活时统一Teleport。</summary>
+        public void FreezeMotion()
+        {
+            _hitKnockActive = false;
+            _hitKnockOffset = Vector2.zero;
+            _dodging = false;
+            _velocity = Vector2.zero;
+            if (_rb != null)
+            {
+                _rb.linearVelocity = Vector2.zero;
+                _rb.angularVelocity = 0f;
+            }
+        }
+
+        /// <summary>
+        /// 原子化传送（回初始房复活/切层/读档）：同时写Rigidbody2D.position与Transform.position，
+        /// 清除速度、残留击飞/冲刺与受击颜色，并临时关闭插值同步物理，下一FixedUpdate再恢复。
+        /// 只改Transform会让带插值的Rigidbody在后续帧把视觉位置插值回旧的死亡地点，造成“HUD显示初始房但人站在空地图里”。
+        /// </summary>
+        public void Teleport(Vector2 position)
+        {
+            if (_rb == null) _rb = GetComponent<Rigidbody2D>();
+            _dodging = false;
+            _dodgeTimer = 0f;
+            _dodgeInvulnUntil = 0f;
+            _hitKnockActive = false;
+            _hitKnockElapsed = 0f;
+            _hitKnockOffset = Vector2.zero;
+            _velocity = Vector2.zero;
+            _input = Vector2.zero;
+            if (_useTestInput) _testInput = Vector2.zero;
+            _animTime = 0f;
+            _idleTime = 0f;
+            _dashPoseUntil = 0f;
+            _footstepCooldown = 0f;
+            if (_sr != null) _sr.color = Color.white;
+            if (_rb == null)
+            {
+                transform.position = new Vector3(position.x, position.y, transform.position.z);
+                return;
+            }
+            if (!_restoreInterpolationAfterTeleport)
+            {
+                _interpolationBeforeTeleport = _rb.interpolation;
+                _restoreInterpolationAfterTeleport = true;
+            }
+            _rb.interpolation = RigidbodyInterpolation2D.None;
+            _rb.linearVelocity = Vector2.zero;
+            _rb.angularVelocity = 0f;
+            _rb.position = position;
+            transform.position = new Vector3(position.x, position.y, transform.position.z);
+            Physics2D.SyncTransforms();
         }
 
         /// <summary>
